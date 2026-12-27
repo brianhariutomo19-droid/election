@@ -51,14 +51,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
-    private static final String HOME = "https://www.google.com/";
+    private static final String HOME = "resource://android/assets/newtab.html";
     private static GeckoRuntime runtime;
     /** Tab, toolbar, dan menu diperkecil mendekati proporsi layar PC. */
-    private static final float UI_SCALE = 0.75f;
+    private static final float UI_SCALE = 0.825f;
     private static final int[] WIDTHS = {1024, 1280, 1366, 1600, 1920};
     private static final int DEFAULT_WIDTH = 1366;
-    private static final int STRIP = 0xFF202124;
-    private static final int TOOLBAR = 0xFF35363A;
+    private static final int STRIP = 0xFF303540;
+    private static final int TOOLBAR = 0xFF4F5561;
+    private static final int FIELD = 0xFF3A404C;
     private static final int TEXT = 0xFFE8EAED;
     private static final int DIM = 0xFF9AA0A6;
 
@@ -84,6 +85,8 @@ public class MainActivity extends Activity {
     private ImageButton forwardButton;
     private ImageButton reloadButton;
     private ImageView lock;
+    private View leftSpace;
+    private View rightSpace;
     private ProgressBar progress;
     private Prompts prompts;
     private boolean fullScreen;
@@ -167,10 +170,17 @@ public class MainActivity extends Activity {
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         tabBar = new LinearLayout(this);
-        tabBar.setGravity(Gravity.BOTTOM);
-        tabBar.setPadding(dp(6), dp(4), dp(6), 0);
+        tabBar.setGravity(Gravity.CENTER_VERTICAL);
+        tabBar.setPadding(dp(8), dp(4), dp(4), dp(4));
         scroll.addView(tabBar);
-        chrome.addView(scroll);
+        LinearLayout strip = new LinearLayout(this);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.addView(scroll, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams list = new LinearLayout.LayoutParams(dp(32), dp(28));
+        list.setMargins(0, 0, dp(8), 0);
+        strip.addView(iconButton(R.drawable.ic_chevron, "Daftar tab", this::showTabList), list);
+        chrome.addView(strip);
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -185,10 +195,10 @@ public class MainActivity extends Activity {
 
         LinearLayout pill = new LinearLayout(this);
         pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setBackground(rounded(STRIP, 15, 15));
+        pill.setBackground(rounded(FIELD, 4, 4));
         pill.setPadding(dp(12), 0, dp(12), 0);
         lock = new ImageView(this);
-        lock.setImageResource(R.drawable.ic_lock);
+        lock.setImageResource(R.drawable.ic_search);
         pill.addView(lock);
         address = new EditText(this);
         address.setBackground(null);
@@ -196,7 +206,7 @@ public class MainActivity extends Activity {
         address.setSingleLine(true);
         address.setTextSize(13);
         address.setTextColor(TEXT);
-        address.setHint("Telusuri Google atau ketik URL");
+        address.setHint("Cari dengan Google atau masukkan alamat");
         address.setHintTextColor(DIM);
         address.setSelectAllOnFocus(true);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
@@ -209,7 +219,13 @@ public class MainActivity extends Activity {
         pill.addView(address, new LinearLayout.LayoutParams(0, dp(30), 1));
         LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(0, dp(30), 1);
         pillParams.setMargins(dp(6), 0, dp(6), 0);
+        // Ruang kosong di kiri dan kanan kolom alamat seperti Firefox.
+        leftSpace = new View(this);
+        rightSpace = new View(this);
+        bar.addView(leftSpace, new LinearLayout.LayoutParams(0, 1, 0.14f));
         bar.addView(pill, pillParams);
+        bar.addView(rightSpace, new LinearLayout.LayoutParams(0, 1, 0.14f));
+        adjustSpaces(getResources().getConfiguration());
         bar.addView(iconButton(R.drawable.ic_menu, "Menu", this::showMenu),
                 new LinearLayout.LayoutParams(dp(32), dp(30)));
         chrome.addView(bar);
@@ -227,6 +243,24 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
         root.getViewTreeObserver().addOnGlobalLayoutListener(() -> avoidKeyboard(root));
+    }
+
+    /** Di layar tegak, kolom alamat memakai seluruh ruang. */
+    private void adjustSpaces(Configuration config) {
+        int visibility = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+                ? View.VISIBLE : View.GONE;
+        leftSpace.setVisibility(visibility);
+        rightSpace.setVisibility(visibility);
+    }
+
+    private void showTabList(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        for (int i = 0; i < tabs.size(); i++) menu.getMenu().add(0, i, i, tabs.get(i).title);
+        menu.setOnMenuItemClickListener(item -> {
+            select(tabs.get(item.getItemId()));
+            return true;
+        });
+        menu.show();
     }
 
     private GradientDrawable rounded(int color, int top, int bottom) {
@@ -274,7 +308,7 @@ public class MainActivity extends Activity {
                 case 5: choosePageWidth(); break;
                 default:
                     getSystemService(ClipboardManager.class)
-                            .setPrimaryClip(ClipData.newPlainText("Alamat", current.url));
+                            .setPrimaryClip(ClipData.newPlainText("Alamat", shown(current.url)));
             }
             return true;
         });
@@ -317,7 +351,8 @@ public class MainActivity extends Activity {
         forwardButton.setEnabled(current.forward);
         forwardButton.setAlpha(current.forward ? 1f : 0.35f);
         reloadButton.setImageResource(current.loading ? R.drawable.ic_close : R.drawable.ic_reload);
-        lock.setVisibility(current.secure ? View.VISIBLE : View.GONE);
+        lock.setImageResource(current.secure && !isHome(current.url)
+                ? R.drawable.ic_lock : R.drawable.ic_search);
         progress.setProgress(current.progress);
         progress.setAlpha(current.loading ? 1f : 0f);
     }
@@ -340,15 +375,15 @@ public class MainActivity extends Activity {
     /** Lebar tab menyusut saat tab bertambah, seperti di PC. */
     private void drawTabs() {
         tabBar.removeAllViews();
-        int available = getResources().getDisplayMetrics().widthPixels - dp(52);
+        int available = getResources().getDisplayMetrics().widthPixels - dp(96);
         int width = Math.max(dp(110), Math.min(dp(220), available / Math.max(1, tabs.size())));
         View active = null;
         for (Tab tab : tabs) {
             LinearLayout item = new LinearLayout(this);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(12), 0, dp(6), 0);
-            item.setBackground(tab == current ? rounded(TOOLBAR, 9, 0)
-                    : hover(STRIP, 0xFF2D2E31, 9, 0));
+            item.setPadding(dp(8), 0, dp(6), 0);
+            item.setBackground(tab == current ? rounded(TOOLBAR, 4, 4)
+                    : hover(STRIP, 0xFF3D4350, 4, 4));
             item.setClickable(true);
             item.setOnClickListener(v -> select(tab));
             item.setOnLongClickListener(v -> {
@@ -366,6 +401,10 @@ public class MainActivity extends Activity {
                 v.post(() -> close(tab));
                 return true;
             });
+            ImageView favicon = new ImageView(this);
+            favicon.setImageResource(isHome(tab.url) ? R.drawable.ic_logo : R.drawable.ic_globe);
+            favicon.setPadding(0, 0, dp(7), 0);
+            item.addView(favicon);
             tab.label = new TextView(this);
             tab.label.setText(tab.title);
             tab.label.setTextSize(12);
@@ -376,11 +415,13 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             item.addView(iconButton(R.drawable.ic_close, "Tutup tab", v -> close(tab)),
                     new LinearLayout.LayoutParams(dp(20), dp(20)));
-            tabBar.addView(item, new LinearLayout.LayoutParams(width, dp(30)));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(width, dp(30));
+            size.setMargins(0, 0, dp(3), 0);
+            tabBar.addView(item, size);
             if (tab == current) active = item;
         }
         LinearLayout.LayoutParams plus = new LinearLayout.LayoutParams(dp(28), dp(26));
-        plus.setMargins(dp(4), 0, 0, dp(2));
+        plus.setMargins(dp(4), 0, 0, 0);
         tabBar.addView(iconButton(R.drawable.ic_plus, "Tab baru", v -> newTab(HOME)), plus);
         if (active != null) {
             View shown = active;
@@ -424,7 +465,7 @@ public class MainActivity extends Activity {
             }
             if (tab.session.isOpen()) show(tab);
         }
-        address.setText(tab.url);
+        address.setText(shown(tab.url));
         drawTabs();
         updateToolbar();
     }
@@ -484,7 +525,11 @@ public class MainActivity extends Activity {
                     Boolean gesture) {
                 if (url == null || "about:blank".equals(url)) return;
                 tab.url = url;
-                if (tab == current && !address.hasFocus()) address.setText(url);
+                if (tab == current) {
+                    if (!address.hasFocus()) address.setText(shown(url));
+                    drawTabs();
+                    updateToolbar();
+                }
             }
 
             @Override
@@ -503,8 +548,8 @@ public class MainActivity extends Activity {
             @Override
             public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest request) {
                 String scheme = Uri.parse(request.uri).getScheme();
-                boolean web = scheme != null
-                        && scheme.matches("(?i)https?|about|data|blob");
+                boolean web = scheme != null && scheme.matches("(?i)https?|about|data|blob")
+                        || request.uri.startsWith("resource://android/assets/");
                 return GeckoResult.fromValue(web ? AllowOrDeny.ALLOW : AllowOrDeny.DENY);
             }
 
@@ -576,7 +621,7 @@ public class MainActivity extends Activity {
         String input = text.trim();
         if (input.isEmpty()) return;
         String url;
-        if (input.matches("(?i)(https?://|about:).*")) {
+        if (input.matches("(?i)(https?://|about:|resource://android/).*")) {
             url = input;
         } else if (!input.contains(" ")
                 && input.matches("(?i)(localhost|[^/]+\\.[a-z0-9-]{2,})(:\\d+)?(/.*)?")) {
@@ -597,6 +642,15 @@ public class MainActivity extends Activity {
 
     private void goForward() {
         if (current.forward) current.session.goForward();
+    }
+
+    private static boolean isHome(String url) {
+        return HOME.equals(url);
+    }
+
+    /** Halaman tab baru tidak menampilkan alamat. */
+    private static String shown(String url) {
+        return isHome(url) ? "" : url;
     }
 
     private void focusAddress() {
@@ -663,7 +717,7 @@ public class MainActivity extends Activity {
             if (url.isEmpty()) continue;
             Tab tab = createTab(url);
             String host = Uri.parse(url).getHost();
-            if (host != null) tab.title = host;
+            if (host != null && !isHome(url)) tab.title = host;
         }
         if (tabs.isEmpty()) return;
         int index = getPreferences(MODE_PRIVATE).getInt("current", 0);
@@ -717,6 +771,7 @@ public class MainActivity extends Activity {
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         tabBar.post(this::drawTabs);
+        adjustSpaces(config);
         useHardwareKeyboard(config);
     }
 
