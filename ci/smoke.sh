@@ -21,7 +21,8 @@ try:
 except ET.ParseError:
     nodes = []
 for n in nodes:
-    if sys.argv[1] in (n.get('text'), n.get('content-desc')) or sys.argv[1] in n.get('text', ''):
+    want = sys.argv[1].lower()
+    if want == n.get('content-desc', '').lower() or want in n.get('text', '').lower():
         x1, y1, x2, y2 = map(int, re.findall(r'\d+', n.get('bounds')))
         print((x1 + x2) // 2, (y1 + y2) // 2)
         break
@@ -52,15 +53,46 @@ sleep 2
 adb shell am start -n $pkg/.MainActivity -a android.intent.action.VIEW -d https://example.com
 sleep 25
 shot 3-halaman
-link=$(find_text "Learn more")
+# Gulir ke bawah, cari warna tautan di layar, lalu tekan lama untuk menu klik kanan.
+adb shell input swipe 806 650 806 150 200
+sleep 1
+adb shell input swipe 806 650 806 150 200
+sleep 3
+adb exec-out screencap > /tmp/screen.raw
+link=$(python3 - <<'PY'
+import struct
+data = open('/tmp/screen.raw', 'rb').read()
+w, h = struct.unpack('<II', data[:8])
+start = len(data) - w * h * 4
+hits = []
+for y in range(130, h):
+    for x in range(w):
+        i = start + (y * w + x) * 4
+        r, g, b = data[i], data[i + 1], data[i + 2]
+        if b - r > 60 and b - g > 40 and r < 100:
+            hits.append((x, y))
+if len(hits) > 20:
+    mid = hits[len(hits) // 2]
+    print(mid[0], mid[1])
+PY
+)
 if [ -n "$link" ]; then
   adb shell input swipe $link $link 1500
   sleep 4
   shot 4-klik-kanan
-  adb shell input tap 8 700
+  adb shell input keyevent KEYCODE_BACK
   sleep 2
 else
-  echo "tidak ketemu: Learn more" >> shots/catatan.txt
+  shot 4-bawah-halaman
+  echo "tautan tidak ketemu" >> shots/catatan.txt
+fi
+tap=$(find_text "Example Domain")
+if [ -n "$tap" ]; then
+  adb shell input swipe $tap $tap 1500
+  sleep 3
+  shot 4-menu-tab
+  adb shell input keyevent KEYCODE_BACK
+  sleep 2
 fi
 tap_text "Extensions" && sleep 4 && tap_text "Android extension store" && sleep 20 && shot 5-toko-ekstensi
 tap_text "Close"

@@ -171,8 +171,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         theme = Theme.current(this);
-        setTheme(theme.light ? android.R.style.Theme_Material_Light_NoActionBar
-                : android.R.style.Theme_Material_NoActionBar);
+        setTheme(theme.light ? R.style.App_Light : R.style.App);
         super.onCreate(state);
         setRequestedOrientation(DISPLAY_MODES[displayMode()]);
         useCutout(getResources().getConfiguration());

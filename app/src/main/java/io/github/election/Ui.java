@@ -2,13 +2,16 @@ package io.github.election;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -73,7 +76,25 @@ class Ui {
         AlertDialog dialog = builder.create();
         MainActivity.keyboardFlag(dialog.getWindow(), activity.getResources().getConfiguration());
         dialog.show();
+        style(dialog);
         return dialog;
+    }
+
+    /** Sudut, warna, dan lebar dialog mengikuti tema, seperti panel di browser PC. */
+    static void style(AlertDialog dialog) {
+        Context context = dialog.getContext();
+        Theme theme = Theme.current(context);
+        float density = context.getResources().getDisplayMetrics().density;
+        int margin = Math.round(12 * density);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(theme.card);
+        background.setCornerRadius(8 * density);
+        background.setStroke(Math.round(density), theme.light ? 0x22000000 : 0x33FFFFFF);
+        Window window = dialog.getWindow();
+        window.setBackgroundDrawable(new InsetDrawable(background, margin));
+        window.setLayout(Math.min(Math.round(520 * density),
+                context.getResources().getDisplayMetrics().widthPixels),
+                ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
     void confirm(String message, Runnable yes) {

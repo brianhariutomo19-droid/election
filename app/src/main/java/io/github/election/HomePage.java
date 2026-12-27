@@ -282,6 +282,7 @@ class HomePage extends ScrollView {
                 .create();
         MainActivity.keyboardFlag(dialog.getWindow(), getResources().getConfiguration());
         dialog.show();
+        Ui.style(dialog);
     }
 
     void add(String name, String url) {

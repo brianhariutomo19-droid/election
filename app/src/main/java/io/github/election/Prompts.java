@@ -32,6 +32,7 @@ class Prompts implements PromptDelegate {
         AlertDialog dialog = builder.create();
         MainActivity.keyboardFlag(dialog.getWindow(), activity.getResources().getConfiguration());
         dialog.show();
+        Ui.style(dialog);
     }
 
     /** Setiap permintaan harus dijawab tepat satu kali, termasuk saat dialog ditutup. */
