@@ -1,0 +1,346 @@
+package io.github.election;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.DragEvent;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.GridLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Halaman tab baru: tulisan election, kotak pencarian, dan pintasan. */
+class HomePage extends ScrollView {
+    interface Host {
+        void open(String input);
+        void openInNewTab(String url);
+        void chooseEngine(View anchor);
+        Engine engine();
+    }
+
+    private static class Shortcut {
+        String name;
+        String url;
+
+        Shortcut(String name, String url) {
+            this.name = name;
+            this.url = url;
+        }
+    }
+
+    private static final int TEXT = 0xFFFBFBFE;
+    private static final int FIELD = 0xFF42414D;
+
+    private final Activity activity;
+    private final Host host;
+    private final Icons icons;
+    private final SharedPreferences store;
+    private final List<Shortcut> shortcuts = new ArrayList<>();
+    private final LinearLayout content;
+    private final ImageView engineIcon;
+    private final EditText search;
+    private final GridLayout grid;
+
+    HomePage(Activity activity, Host host, Icons icons) {
+        super(activity);
+        this.activity = activity;
+        this.host = host;
+        this.icons = icons;
+        store = activity.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        load();
+        setBackgroundColor(0xFF2B2A33);
+        setFillViewport(true);
+
+        content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER);
+        content.setPadding(dp(16), dp(20), dp(16), dp(20));
+        addView(content);
+
+        TextView title = new TextView(activity);
+        title.setText("election");
+        title.setTextColor(TEXT);
+        title.setTextSize(46);
+        title.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
+        title.setLetterSpacing(0.18f);
+        content.addView(title, wrap(0));
+
+        LinearLayout box = new LinearLayout(activity);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(14), 0, dp(14), 0);
+        box.setBackground(rounded(FIELD, 24));
+        engineIcon = new ImageView(activity);
+        engineIcon.setContentDescription("Ganti mesin pencari");
+        engineIcon.setPadding(dp(3), dp(3), dp(3), dp(3));
+        engineIcon.setOnClickListener(host::chooseEngine);
+        box.addView(engineIcon, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        search = new EditText(activity);
+        search.setBackground(null);
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.setTextColor(TEXT);
+        search.setHintTextColor(0xFFA7A6B0);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setInputType(InputType.TYPE_CLASS_TEXT);
+        search.setOnEditorActionListener((v, action, event) -> {
+            if (event != null && event.getAction() != KeyEvent.ACTION_DOWN) return true;
+            String input = search.getText().toString();
+            search.setText("");
+            host.open(input);
+            return true;
+        });
+        box.addView(search, new LinearLayout.LayoutParams(0, dp(48), 1));
+        int width = Math.min(dp(690), getResources().getDisplayMetrics().widthPixels - dp(48));
+        LinearLayout.LayoutParams boxSize = new LinearLayout.LayoutParams(width, dp(48));
+        boxSize.topMargin = dp(24);
+        content.addView(box, boxSize);
+
+        grid = new GridLayout(activity);
+        content.addView(grid, wrap(24));
+        refreshEngine();
+        draw();
+    }
+
+    void refreshEngine() {
+        Engine engine = host.engine();
+        icons.into(engineIcon, engine.home, engine.label);
+        search.setHint("Cari dengan " + engine.label);
+    }
+
+    /** Disusun ulang saat layar diputar. */
+    void draw() {
+        grid.removeAllViews();
+        int fit = Math.max(3, (getResources().getDisplayMetrics().widthPixels - dp(32)) / dp(86));
+        grid.setColumnCount(Math.min(Math.min(8, fit), shortcuts.size() + 1));
+        for (Shortcut shortcut : shortcuts) grid.addView(tile(shortcut));
+        grid.addView(tile(null));
+    }
+
+    /** Ubin pintasan. Nilai null berarti tombol tambah. */
+    private View tile(Shortcut shortcut) {
+        LinearLayout tile = new LinearLayout(activity);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER_HORIZONTAL);
+        tile.setPadding(dp(6), dp(6), dp(6), dp(6));
+        tile.setClickable(true);
+
+        ImageView icon = new ImageView(activity);
+        icon.setBackground(rounded(FIELD, 8));
+        icon.setPadding(dp(15), dp(15), dp(15), dp(15));
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (shortcut == null) icon.setImageResource(R.drawable.ic_plus);
+        else icons.into(icon, shortcut.url, shortcut.name);
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(60), dp(60)));
+
+        TextView name = new TextView(activity);
+        name.setText(shortcut == null ? "Tambah" : shortcut.name);
+        name.setTextColor(TEXT);
+        name.setTextSize(12);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, dp(6), 0, 0);
+        tile.addView(name, new LinearLayout.LayoutParams(dp(74),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        tile.setOnHoverListener((v, event) -> {
+            v.setAlpha(event.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT ? 1f : 0.75f);
+            return false;
+        });
+        if (shortcut == null) {
+            tile.setOnClickListener(v -> edit(null, "", ""));
+            return tile;
+        }
+        tile.setOnClickListener(v -> host.open(shortcut.url));
+        tile.setOnLongClickListener(v -> menu(v, shortcut));
+        tile.setOnContextClickListener(v -> menu(v, shortcut));
+        makeDraggable(tile, shortcut);
+        return tile;
+    }
+
+    /** Seret pintasan ke pintasan lain untuk mengubah urutan. */
+    private void makeDraggable(View tile, Shortcut shortcut) {
+        float[] start = new float[2];
+        int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
+        tile.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                start[0] = event.getX();
+                start[1] = event.getY();
+            } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE
+                    && Math.hypot(event.getX() - start[0], event.getY() - start[1]) > slop) {
+                v.cancelLongPress();
+                v.setPressed(false);
+                v.startDragAndDrop(ClipData.newPlainText("", ""),
+                        new View.DragShadowBuilder(v), shortcut, 0);
+                return true;
+            }
+            return false;
+        });
+        tile.setOnDragListener((v, event) -> {
+            if (event.getAction() == DragEvent.ACTION_DROP) {
+                Object dragged = event.getLocalState();
+                int to = shortcuts.indexOf(shortcut);
+                if (dragged != shortcut && shortcuts.remove(dragged)) {
+                    shortcuts.add(to, (Shortcut) dragged);
+                    save();
+                    post(this::draw);
+                }
+            }
+            return true;
+        });
+    }
+
+    private boolean menu(View anchor, Shortcut shortcut) {
+        PopupMenu menu = new PopupMenu(activity, anchor);
+        String[] items = {"Buka di tab baru", "Ubah", "Hapus", "Geser ke kiri", "Geser ke kanan"};
+        for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i, i, items[i]);
+        menu.setOnMenuItemClickListener(item -> {
+            int at = shortcuts.indexOf(shortcut);
+            switch (item.getItemId()) {
+                case 0: host.openInNewTab(shortcut.url); return true;
+                case 1: edit(shortcut, shortcut.name, shortcut.url); return true;
+                case 2: shortcuts.remove(shortcut); break;
+                default:
+                    int to = at + (item.getItemId() == 3 ? -1 : 1);
+                    if (to < 0 || to >= shortcuts.size()) return true;
+                    shortcuts.remove(at);
+                    shortcuts.add(to, shortcut);
+            }
+            save();
+            draw();
+            return true;
+        });
+        menu.show();
+        return true;
+    }
+
+    /** Dialog tambah (shortcut null) atau ubah pintasan. */
+    void edit(Shortcut shortcut, String currentName, String currentUrl) {
+        LinearLayout form = new LinearLayout(activity);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(8), dp(20), 0);
+        EditText name = field("Nama", currentName, InputType.TYPE_CLASS_TEXT);
+        EditText url = field("Alamat, misalnya github.com", currentUrl,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        form.addView(name);
+        form.addView(url);
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle(shortcut == null ? "Tambah pintasan" : "Ubah pintasan")
+                .setView(form)
+                .setPositiveButton("Simpan", (d, w) -> {
+                    String address = url.getText().toString().trim();
+                    if (!address.contains("://")) address = "https://" + address;
+                    Uri uri = Uri.parse(address);
+                    if (uri.getHost() == null || uri.getHost().isEmpty()
+                            || !uri.getScheme().matches("(?i)https?")) {
+                        Toast.makeText(activity, "Alamat tidak valid", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String label = name.getText().toString().trim();
+                    if (label.isEmpty()) label = uri.getHost().replaceFirst("^www\\.", "");
+                    if (shortcut == null) {
+                        shortcuts.add(new Shortcut(label, address));
+                    } else {
+                        shortcut.name = label;
+                        shortcut.url = address;
+                    }
+                    save();
+                    draw();
+                })
+                .setNegativeButton("Batal", null)
+                .create();
+        MainActivity.keyboardFlag(dialog.getWindow(), getResources().getConfiguration());
+        dialog.show();
+    }
+
+    void add(String name, String url) {
+        edit(null, name, url);
+    }
+
+    private EditText field(String hint, String value, int type) {
+        EditText field = new EditText(activity);
+        field.setHint(hint);
+        field.setText(value);
+        field.setSingleLine(true);
+        field.setInputType(type);
+        return field;
+    }
+
+    private void load() {
+        String saved = store.getString("shortcuts", null);
+        if (saved != null) {
+            try {
+                JSONArray array = new JSONArray(saved);
+                for (int i = 0; i < array.length(); i++) {
+                    JSONObject o = array.getJSONObject(i);
+                    shortcuts.add(new Shortcut(o.getString("name"), o.getString("url")));
+                }
+                return;
+            } catch (JSONException e) {
+                shortcuts.clear();
+            }
+        }
+        String[][] defaults = {
+                {"YouTube", "https://www.youtube.com/"}, {"Google", "https://www.google.com/"},
+                {"Gmail", "https://mail.google.com/"}, {"GitHub", "https://github.com/"},
+                {"TikTok", "https://www.tiktok.com/"},
+                {"Wikipedia", "https://id.wikipedia.org/"},
+                {"Reddit", "https://www.reddit.com/"}};
+        for (String[] d : defaults) shortcuts.add(new Shortcut(d[0], d[1]));
+    }
+
+    private void save() {
+        JSONArray array = new JSONArray();
+        try {
+            for (Shortcut s : shortcuts) {
+                array.put(new JSONObject().put("name", s.name).put("url", s.url));
+            }
+        } catch (JSONException e) {
+            return;
+        }
+        store.edit().putString("shortcuts", array.toString()).apply();
+    }
+
+    private static LinearLayout.LayoutParams wrap(int top) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.topMargin = top * 2;
+        return p;
+    }
+
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}

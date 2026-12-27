@@ -31,6 +31,7 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.Toast;
@@ -85,6 +86,10 @@ public class MainActivity extends Activity {
     private ImageButton forwardButton;
     private ImageButton reloadButton;
     private ImageView lock;
+    private ImageView engineArrow;
+    private HomePage home;
+    private Icons icons;
+    private Engine engine = Engine.GOOGLE;
     private View leftSpace;
     private View rightSpace;
     private ProgressBar progress;
@@ -151,6 +156,9 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         if (runtime == null) runtime = createRuntime();
         prompts = new Prompts(this);
+        icons = new Icons(getApplicationContext());
+        int saved = getSharedPreferences("settings", MODE_PRIVATE).getInt("engine", 0);
+        engine = Engine.values()[saved >= 0 && saved < Engine.values().length ? saved : 0];
         buildLayout();
         restoreTabs();
         openIntent(getIntent());
@@ -198,15 +206,26 @@ public class MainActivity extends Activity {
         pill.setBackground(rounded(FIELD, 4, 4));
         pill.setPadding(dp(12), 0, dp(12), 0);
         lock = new ImageView(this);
-        lock.setImageResource(R.drawable.ic_search);
-        pill.addView(lock);
+        lock.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        View.OnClickListener iconClick = v -> {
+            if (engineArrow.getVisibility() == View.VISIBLE) chooseEngine(v);
+            else focusAddress();
+        };
+        lock.setOnClickListener(iconClick);
+        lock.setContentDescription("Mesin pencari");
+        pill.addView(lock, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        engineArrow = new ImageView(this);
+        engineArrow.setImageResource(R.drawable.ic_chevron);
+        engineArrow.setOnClickListener(iconClick);
+        pill.addView(engineArrow, new LinearLayout.LayoutParams(dp(14), dp(24)));
         address = new EditText(this);
         address.setBackground(null);
         address.setPadding(dp(8), 0, 0, 0);
         address.setSingleLine(true);
         address.setTextSize(13);
         address.setTextColor(TEXT);
-        address.setHint("Cari dengan Google atau masukkan alamat");
+        address.setHint("Cari dengan " + engine.label + " atau masukkan alamat");
+        address.setOnFocusChangeListener((v, focused) -> updateToolbar());
         address.setHintTextColor(DIM);
         address.setSelectAllOnFocus(true);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
@@ -239,7 +258,32 @@ public class MainActivity extends Activity {
 
         view = new GeckoView(this);
         root.addView(chrome);
-        root.addView(view, new LinearLayout.LayoutParams(
+        FrameLayout pages = new FrameLayout(this);
+        pages.addView(view);
+        home = new HomePage(this, new HomePage.Host() {
+            @Override
+            public void open(String input) {
+                load(input);
+            }
+
+            @Override
+            public void openInNewTab(String url) {
+                newTab(url);
+            }
+
+            @Override
+            public void chooseEngine(View anchor) {
+                MainActivity.this.chooseEngine(anchor);
+            }
+
+            @Override
+            public Engine engine() {
+                return engine;
+            }
+        }, icons);
+        home.setVisibility(View.GONE);
+        pages.addView(home);
+        root.addView(pages, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
         root.getViewTreeObserver().addOnGlobalLayoutListener(() -> avoidKeyboard(root));
@@ -297,7 +341,8 @@ public class MainActivity extends Activity {
     private void showMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         String[] items = {"Tab baru\tCtrl+T", "Duplikat tab", "Tutup tab\tCtrl+W",
-                "Muat ulang\tCtrl+R", "Salin alamat", "Ukuran halaman\u2026"};
+                "Muat ulang\tCtrl+R", "Salin alamat", "Ukuran halaman\u2026",
+                "Tambahkan ke pintasan"};
         for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i, i, items[i]);
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -306,6 +351,10 @@ public class MainActivity extends Activity {
                 case 2: close(current); break;
                 case 3: current.session.reload(); break;
                 case 5: choosePageWidth(); break;
+                case 6:
+                    if (isHome(current.url)) home.add("", "");
+                    else home.add(current.title, current.url);
+                    break;
                 default:
                     getSystemService(ClipboardManager.class)
                             .setPrimaryClip(ClipData.newPlainText("Alamat", shown(current.url)));
@@ -338,6 +387,24 @@ public class MainActivity extends Activity {
         menu.show();
     }
 
+    private void chooseEngine(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        for (Engine e : Engine.values()) {
+            menu.getMenu().add(0, e.ordinal(), e.ordinal(),
+                    (e == engine ? "\u2713  " : "     ") + e.label);
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            engine = Engine.values()[item.getItemId()];
+            getSharedPreferences("settings", MODE_PRIVATE).edit()
+                    .putInt("engine", engine.ordinal()).apply();
+            address.setHint("Cari dengan " + engine.label + " atau masukkan alamat");
+            home.refreshEngine();
+            updateToolbar();
+            return true;
+        });
+        menu.show();
+    }
+
     private void reloadOrStop() {
         if (current.loading) current.session.stop();
         else current.session.reload();
@@ -351,8 +418,15 @@ public class MainActivity extends Activity {
         forwardButton.setEnabled(current.forward);
         forwardButton.setAlpha(current.forward ? 1f : 0.35f);
         reloadButton.setImageResource(current.loading ? R.drawable.ic_close : R.drawable.ic_reload);
-        lock.setImageResource(current.secure && !isHome(current.url)
-                ? R.drawable.ic_lock : R.drawable.ic_search);
+        boolean padlock = current.secure && !isHome(current.url) && !address.hasFocus();
+        if (padlock) {
+            lock.setTag(null);
+            lock.setImageResource(R.drawable.ic_lock);
+        } else {
+            icons.into(lock, engine.home, engine.label);
+        }
+        engineArrow.setVisibility(padlock ? View.GONE : View.VISIBLE);
+        home.setVisibility(isHome(current.url) && !fullScreen ? View.VISIBLE : View.GONE);
         progress.setProgress(current.progress);
         progress.setAlpha(current.loading ? 1f : 0f);
     }
@@ -627,13 +701,14 @@ public class MainActivity extends Activity {
                 && input.matches("(?i)(localhost|[^/]+\\.[a-z0-9-]{2,})(:\\d+)?(/.*)?")) {
             url = "https://" + input;
         } else {
-            url = "https://www.google.com/search?q=" + Uri.encode(input);
+            url = engine.search + Uri.encode(input);
         }
         current.url = url;
         current.session.loadUri(url);
-        address.setText(url);
+        address.setText(shown(url));
         address.clearFocus();
         view.requestFocus();
+        updateToolbar();
     }
 
     private void goBack() {
@@ -772,6 +847,7 @@ public class MainActivity extends Activity {
         super.onConfigurationChanged(config);
         tabBar.post(this::drawTabs);
         adjustSpaces(config);
+        home.post(home::draw);
         useHardwareKeyboard(config);
     }
 
