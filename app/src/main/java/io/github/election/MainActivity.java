@@ -1,6 +1,9 @@
 package io.github.election;
 
 import android.app.Activity;
+import org.mozilla.geckoview.GeckoRuntimeSettings;
+import android.content.Context;
+import android.app.AlertDialog;
 import android.widget.TextView;
 import android.widget.ProgressBar;
 import android.widget.PopupMenu;
@@ -40,12 +43,20 @@ import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.WebResponse;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
     private static final String HOME = "https://www.google.com/";
     private static GeckoRuntime runtime;
+    /** Tab, toolbar, dan menu diperkecil mendekati proporsi layar PC. */
+    private static final float UI_SCALE = 0.75f;
+    private static final int[] WIDTHS = {1024, 1280, 1366, 1600, 1920};
+    private static final int DEFAULT_WIDTH = 1366;
     private static final int STRIP = 0xFF202124;
     private static final int TOOLBAR = 0xFF35363A;
     private static final int TEXT = 0xFFE8EAED;
@@ -78,9 +89,64 @@ public class MainActivity extends Activity {
     private boolean fullScreen;
 
     @Override
+    protected void attachBaseContext(Context base) {
+        Configuration config = new Configuration(base.getResources().getConfiguration());
+        config.densityDpi = Math.round(config.densityDpi * UI_SCALE);
+        super.attachBaseContext(base.createConfigurationContext(config));
+    }
+
+    private int pageWidth() {
+        return getSharedPreferences("settings", MODE_PRIVATE).getInt("width", DEFAULT_WIDTH);
+    }
+
+    /**
+     * Mode desktop GeckoView selebar 980 px. Lebarnya diubah lewat preferensi Gecko,
+     * yang hanya dibaca saat engine dinyalakan.
+     */
+    private GeckoRuntime createRuntime() {
+        GeckoRuntimeSettings.Builder settings = new GeckoRuntimeSettings.Builder();
+        File config = new File(getFilesDir(), "geckoview-config.yaml");
+        try (FileOutputStream out = new FileOutputStream(config)) {
+            out.write(("prefs:\n  browser.viewport.desktopWidth: " + pageWidth() + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            settings.configFilePath(config.getAbsolutePath());
+        } catch (IOException e) {
+            Toast.makeText(this, "Ukuran halaman gagal diterapkan", Toast.LENGTH_SHORT).show();
+        }
+        return GeckoRuntime.create(getApplicationContext(), settings.build());
+    }
+
+    private void choosePageWidth() {
+        String[] labels = new String[WIDTHS.length];
+        int checked = 0;
+        for (int i = 0; i < WIDTHS.length; i++) {
+            labels[i] = WIDTHS[i] + " px";
+            if (WIDTHS[i] == pageWidth()) checked = i;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Lebar halaman (makin besar, makin kecil tampilannya)")
+                .setSingleChoiceItems(labels, checked, (d, i) -> {
+                    d.dismiss();
+                    if (WIDTHS[i] == pageWidth()) return;
+                    getSharedPreferences("settings", MODE_PRIVATE).edit()
+                            .putInt("width", WIDTHS[i]).commit();
+                    restart();
+                })
+                .create();
+        keyboardFlag(dialog.getWindow(), getResources().getConfiguration());
+        dialog.show();
+    }
+
+    private void restart() {
+        saveTabs();
+        startActivity(Intent.makeRestartActivityTask(getComponentName()));
+        System.exit(0);
+    }
+
+    @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (runtime == null) runtime = GeckoRuntime.create(getApplicationContext());
+        if (runtime == null) runtime = createRuntime();
         prompts = new Prompts(this);
         buildLayout();
         restoreTabs();
@@ -197,7 +263,7 @@ public class MainActivity extends Activity {
     private void showMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         String[] items = {"Tab baru\tCtrl+T", "Duplikat tab", "Tutup tab\tCtrl+W",
-                "Muat ulang\tCtrl+R", "Salin alamat"};
+                "Muat ulang\tCtrl+R", "Salin alamat", "Ukuran halaman\u2026"};
         for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i, i, items[i]);
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -205,6 +271,7 @@ public class MainActivity extends Activity {
                 case 1: newTab(current.url); break;
                 case 2: close(current); break;
                 case 3: current.session.reload(); break;
+                case 5: choosePageWidth(); break;
                 default:
                     getSystemService(ClipboardManager.class)
                             .setPrimaryClip(ClipData.newPlainText("Alamat", current.url));
@@ -593,7 +660,10 @@ public class MainActivity extends Activity {
     private void restoreTabs() {
         String saved = getPreferences(MODE_PRIVATE).getString("tabs", "");
         for (String url : saved.split("\n")) {
-            if (!url.isEmpty()) createTab(url).title = Uri.parse(url).getHost();
+            if (url.isEmpty()) continue;
+            Tab tab = createTab(url);
+            String host = Uri.parse(url).getHost();
+            if (host != null) tab.title = host;
         }
         if (tabs.isEmpty()) return;
         int index = getPreferences(MODE_PRIVATE).getInt("current", 0);
@@ -603,6 +673,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        saveTabs();
+    }
+
+    private void saveTabs() {
         StringBuilder urls = new StringBuilder();
         for (Tab tab : tabs) urls.append(tab.url).append('\n');
         getPreferences(MODE_PRIVATE).edit()
