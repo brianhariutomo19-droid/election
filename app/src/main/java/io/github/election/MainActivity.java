@@ -1,48 +1,58 @@
 package io.github.election;
 
 import android.app.Activity;
-import org.mozilla.geckoview.GeckoRuntimeSettings;
-import android.content.Context;
-import android.content.pm.ActivityInfo;
 import android.app.AlertDialog;
-import android.widget.TextView;
-import android.widget.ProgressBar;
-import android.widget.PopupMenu;
-import android.widget.ImageView;
-import android.widget.ImageButton;
-import android.view.MotionEvent;
-import android.view.Gravity;
-import android.graphics.drawable.StateListDrawable;
-import android.graphics.drawable.GradientDrawable;
-import android.content.res.ColorStateList;
-import android.content.ClipboardManager;
 import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.text.format.DateUtils;
+import android.view.DragEvent;
+import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ArrayAdapter;
+import android.widget.AutoCompleteTextView;
 import android.widget.EditText;
+import android.widget.Filter;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.mozilla.geckoview.AllowOrDeny;
+import org.mozilla.geckoview.Autocomplete;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
+import org.mozilla.geckoview.GeckoRuntimeSettings;
 import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
+import org.mozilla.geckoview.StorageController;
+import org.mozilla.geckoview.TranslationsController;
 import org.mozilla.geckoview.WebResponse;
 
 import java.io.File;
@@ -51,24 +61,33 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final String HOME = "resource://android/assets/newtab.html";
-    private static GeckoRuntime runtime;
     /** Tab, toolbar, dan menu diperkecil mendekati proporsi layar PC. */
     private static final float UI_SCALE = 0.825f;
     private static final int[] WIDTHS = {1024, 1280, 1366, 1600, 1920};
     private static final int DEFAULT_WIDTH = 1366;
-    private static final int STRIP = 0xFF303540;
-    private static final int TOOLBAR = 0xFF4F5561;
-    private static final int FIELD = 0xFF3A404C;
-    private static final int TEXT = 0xFFE8EAED;
-    private static final int DIM = 0xFF9AA0A6;
+    private static final String[] LANGUAGES = {"", "id", "en"};
+    private static final int[] DISPLAY_NAMES = {R.string.display_auto, R.string.display_land_left,
+            R.string.display_land_right, R.string.display_port, R.string.display_port_rev};
+    private static final int[] DISPLAY_MODES = {
+            ActivityInfo.SCREEN_ORIENTATION_FULL_USER,
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT};
+
+    private static GeckoRuntime runtime;
 
     private static class Tab {
         GeckoSession session;
         String url = "";
-        String title = "Tab baru";
+        String title = "";
+        String language;
+        boolean privateMode;
+        boolean pinned;
         boolean back;
         boolean forward;
         boolean loading;
@@ -78,135 +97,144 @@ public class MainActivity extends Activity {
     }
 
     private final List<Tab> tabs = new ArrayList<>();
+    private final List<String> closed = new ArrayList<>();
     private Tab current;
-    private GeckoView view;
-    private LinearLayout tabBar;
+    /** Tab di panel kanan saat layar terbelah. */
+    private Tab side;
+
+    private SharedPreferences prefs;
+    private Theme theme;
+    private Ui ui;
+    private Icons icons;
+    private Engine engine = Engine.GOOGLE;
+    private Prompts prompts;
+    private Passwords passwords;
+    private Downloads downloads;
+    private Extensions extensions;
+    private Store bookmarks;
+    private Store history;
+    private boolean fullScreen;
+    private float textSize;
+
     private LinearLayout chrome;
-    private EditText address;
+    private LinearLayout tabBar;
+    private LinearLayout bookmarkBar;
+    private View bookmarkScroll;
+    private LinearLayout findBar;
+    private EditText findInput;
+    private TextView findCount;
+    private AutoCompleteTextView address;
     private ImageButton backButton;
     private ImageButton forwardButton;
     private ImageButton reloadButton;
+    private ImageButton starButton;
     private ImageView lock;
     private ImageView engineArrow;
-    private HomePage home;
-    private Icons icons;
-    private Engine engine = Engine.GOOGLE;
     private View leftSpace;
     private View rightSpace;
     private ProgressBar progress;
-    private Prompts prompts;
-    private boolean fullScreen;
+    private GeckoView view;
+    private GeckoView sideView;
+    private LinearLayout sidePane;
+    private HomePage home;
+
+    // ------------------------------------------------------------------ awal
 
     @Override
     protected void attachBaseContext(Context base) {
         Configuration config = new Configuration(base.getResources().getConfiguration());
         config.densityDpi = Math.round(config.densityDpi * UI_SCALE);
+        String language = base.getSharedPreferences("settings", MODE_PRIVATE)
+                .getString("language", "");
+        if (!language.isEmpty()) {
+            Locale locale = Locale.forLanguageTag(language);
+            Locale.setDefault(locale);
+            config.setLocale(locale);
+        }
         super.attachBaseContext(base.createConfigurationContext(config));
-    }
-
-    private int pageWidth() {
-        return getSharedPreferences("settings", MODE_PRIVATE).getInt("width", DEFAULT_WIDTH);
-    }
-
-    /**
-     * Mode desktop GeckoView selebar 980 px. Lebarnya diubah lewat preferensi Gecko,
-     * yang hanya dibaca saat engine dinyalakan.
-     */
-    private GeckoRuntime createRuntime() {
-        GeckoRuntimeSettings.Builder settings = new GeckoRuntimeSettings.Builder();
-        // Halaman jangan membesar sendiri saat kolom isian diklik.
-        settings.inputAutoZoomEnabled(false);
-        File config = new File(getFilesDir(), "geckoview-config.yaml");
-        try (FileOutputStream out = new FileOutputStream(config)) {
-            out.write(("prefs:\n  browser.viewport.desktopWidth: " + pageWidth() + "\n")
-                    .getBytes(StandardCharsets.UTF_8));
-            settings.configFilePath(config.getAbsolutePath());
-        } catch (IOException e) {
-            Toast.makeText(this, "Ukuran halaman gagal diterapkan", Toast.LENGTH_SHORT).show();
-        }
-        return GeckoRuntime.create(getApplicationContext(), settings.build());
-    }
-
-    private void choosePageWidth() {
-        String[] labels = new String[WIDTHS.length];
-        int checked = 0;
-        for (int i = 0; i < WIDTHS.length; i++) {
-            labels[i] = WIDTHS[i] + " px";
-            if (WIDTHS[i] == pageWidth()) checked = i;
-        }
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Lebar halaman (makin besar, makin kecil tampilannya)")
-                .setSingleChoiceItems(labels, checked, (d, i) -> {
-                    d.dismiss();
-                    if (WIDTHS[i] == pageWidth()) return;
-                    getSharedPreferences("settings", MODE_PRIVATE).edit()
-                            .putInt("width", WIDTHS[i]).commit();
-                    restart();
-                })
-                .create();
-        keyboardFlag(dialog.getWindow(), getResources().getConfiguration());
-        dialog.show();
-    }
-
-    private static final String[] DISPLAY_NAMES = {"Otomatis (ikut putaran HP)",
-            "Landscape kiri", "Landscape kanan", "Portrait", "Portrait terbalik"};
-    private static final int[] DISPLAY_MODES = {
-            ActivityInfo.SCREEN_ORIENTATION_FULL_USER,
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
-            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
-            ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT};
-
-    private int displayMode() {
-        int mode = getSharedPreferences("settings", MODE_PRIVATE).getInt("display", 0);
-        return mode >= 0 && mode < DISPLAY_MODES.length ? mode : 0;
-    }
-
-    private void chooseDisplayMode() {
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Pengaturan: mode tampilan")
-                .setSingleChoiceItems(DISPLAY_NAMES, displayMode(), (d, i) -> {
-                    d.dismiss();
-                    getSharedPreferences("settings", MODE_PRIVATE).edit()
-                            .putInt("display", i).apply();
-                    setRequestedOrientation(DISPLAY_MODES[i]);
-                })
-                .create();
-        keyboardFlag(dialog.getWindow(), getResources().getConfiguration());
-        dialog.show();
-    }
-
-    private void restart() {
-        saveTabs();
-        startActivity(Intent.makeRestartActivityTask(getComponentName()));
-        System.exit(0);
     }
 
     @Override
     protected void onCreate(Bundle state) {
+        prefs = getSharedPreferences("settings", MODE_PRIVATE);
+        theme = Theme.current(this);
+        setTheme(theme.light ? android.R.style.Theme_Material_Light_NoActionBar
+                : android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
         setRequestedOrientation(DISPLAY_MODES[displayMode()]);
+        textSize = prefs.getFloat("textSize", 1f);
+        passwords = new Passwords(getApplicationContext());
         if (runtime == null) runtime = createRuntime();
+        runtime.setAutocompleteStorageDelegate(passwords);
+        ui = new Ui(this, theme);
         prompts = new Prompts(this);
         icons = new Icons(getApplicationContext());
-        int saved = getSharedPreferences("settings", MODE_PRIVATE).getInt("engine", 0);
+        bookmarks = new Store(this, "bookmarks", 2000);
+        history = new Store(this, "history", 3000);
+        downloads = new Downloads(this, runtime);
+        int saved = prefs.getInt("engine", 0);
         engine = Engine.values()[saved >= 0 && saved < Engine.values().length ? saved : 0];
         buildLayout();
+        extensions = new Extensions(ui, runtime, new Extensions.Tabs() {
+            @Override
+            public GeckoSession tabForExtension(String url) {
+                return childTab(url, false);
+            }
+
+            @Override
+            public void openTab(String url) {
+                newTab(url);
+            }
+        });
         restoreTabs();
         openIntent(getIntent());
         if (tabs.isEmpty()) newTab(HOME);
         useHardwareKeyboard(getResources().getConfiguration());
     }
 
+    private GeckoRuntime createRuntime() {
+        GeckoRuntimeSettings.Builder settings = new GeckoRuntimeSettings.Builder();
+        // Halaman jangan membesar sendiri saat kolom isian diklik.
+        settings.inputAutoZoomEnabled(false);
+        settings.automaticFontSizeAdjustment(false);
+        settings.fontSizeFactor(prefs.getFloat("textSize", 1f));
+        settings.extensionsProcessEnabled(true);
+        settings.preferredColorScheme(theme.light ? GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
+                : GeckoRuntimeSettings.COLOR_SCHEME_DARK);
+        String language = prefs.getString("language", "");
+        if (!language.isEmpty()) settings.locales(new String[] {language});
+        // Lebar halaman desktop hanya dibaca saat engine dinyalakan.
+        File config = new File(getFilesDir(), "geckoview-config.yaml");
+        try (FileOutputStream out = new FileOutputStream(config)) {
+            out.write(("prefs:\n  browser.viewport.desktopWidth: "
+                    + prefs.getInt("width", DEFAULT_WIDTH) + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            settings.configFilePath(config.getAbsolutePath());
+        } catch (IOException ignored) {
+        }
+        return GeckoRuntime.create(getApplicationContext(), settings.build());
+    }
+
+    private void restart() {
+        saveTabs();
+        prefs.edit().commit();
+        startActivity(Intent.makeRestartActivityTask(getComponentName()));
+        System.exit(0);
+    }
+
+    // ------------------------------------------------------------------ tata letak
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
     private void buildLayout() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(STRIP);
-
+        root.setBackgroundColor(theme.strip);
         chrome = new LinearLayout(this);
         chrome.setOrientation(LinearLayout.VERTICAL);
 
-        // Deretan tab, menempel di tepi atas seperti browser PC.
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         tabBar = new LinearLayout(this);
@@ -218,80 +246,35 @@ public class MainActivity extends Activity {
         strip.addView(scroll, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         LinearLayout.LayoutParams list = new LinearLayout.LayoutParams(dp(32), dp(28));
-        list.setMargins(0, 0, dp(8), 0);
-        strip.addView(iconButton(R.drawable.ic_chevron, "Daftar tab", this::showTabList), list);
+        list.setMarginEnd(dp(8));
+        strip.addView(ui.button(R.drawable.ic_chevron, R.string.tab_list, this::showTabList), list);
         chrome.addView(strip);
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(TOOLBAR);
-        bar.setPadding(dp(4), dp(3), dp(4), dp(3));
-        backButton = iconButton(R.drawable.ic_back, "Kembali", v -> goBack());
-        forwardButton = iconButton(R.drawable.ic_forward, "Maju", v -> goForward());
-        reloadButton = iconButton(R.drawable.ic_reload, "Muat ulang", v -> reloadOrStop());
-        for (ImageButton b : new ImageButton[] {backButton, forwardButton, reloadButton}) {
-            bar.addView(b, new LinearLayout.LayoutParams(dp(32), dp(30)));
-        }
+        chrome.addView(buildToolbar());
 
-        LinearLayout pill = new LinearLayout(this);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setBackground(rounded(FIELD, 4, 4));
-        pill.setPadding(dp(12), 0, dp(12), 0);
-        lock = new ImageView(this);
-        lock.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        View.OnClickListener iconClick = v -> {
-            if (engineArrow.getVisibility() == View.VISIBLE) chooseEngine(v);
-            else focusAddress();
-        };
-        lock.setOnClickListener(iconClick);
-        lock.setContentDescription("Mesin pencari");
-        pill.addView(lock, new LinearLayout.LayoutParams(dp(16), dp(16)));
-        engineArrow = new ImageView(this);
-        engineArrow.setImageResource(R.drawable.ic_chevron);
-        engineArrow.setOnClickListener(iconClick);
-        pill.addView(engineArrow, new LinearLayout.LayoutParams(dp(14), dp(24)));
-        address = new EditText(this);
-        address.setBackground(null);
-        address.setPadding(dp(8), 0, 0, 0);
-        address.setSingleLine(true);
-        address.setTextSize(13);
-        address.setTextColor(TEXT);
-        address.setHint("Cari dengan " + engine.label + " atau masukkan alamat");
-        address.setOnFocusChangeListener((v, focused) -> updateToolbar());
-        address.setHintTextColor(DIM);
-        address.setSelectAllOnFocus(true);
-        address.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        address.setInputType(EditorInfo.TYPE_CLASS_TEXT | EditorInfo.TYPE_TEXT_VARIATION_URI);
-        address.setOnEditorActionListener((v, action, event) -> {
-            if (event != null && event.getAction() != KeyEvent.ACTION_DOWN) return true;
-            load(address.getText().toString());
-            return true;
-        });
-        pill.addView(address, new LinearLayout.LayoutParams(0, dp(30), 1));
-        LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(0, dp(30), 1);
-        pillParams.setMargins(dp(6), 0, dp(6), 0);
-        // Ruang kosong di kiri dan kanan kolom alamat seperti Firefox.
-        leftSpace = new View(this);
-        rightSpace = new View(this);
-        bar.addView(leftSpace, new LinearLayout.LayoutParams(0, 1, 0.14f));
-        bar.addView(pill, pillParams);
-        bar.addView(rightSpace, new LinearLayout.LayoutParams(0, 1, 0.14f));
-        adjustSpaces(getResources().getConfiguration());
-        bar.addView(iconButton(R.drawable.ic_menu, "Menu", this::showMenu),
-                new LinearLayout.LayoutParams(dp(32), dp(30)));
-        chrome.addView(bar);
+        HorizontalScrollView marks = new HorizontalScrollView(this);
+        marks.setHorizontalScrollBarEnabled(false);
+        marks.setBackgroundColor(theme.toolbar);
+        bookmarkBar = new LinearLayout(this);
+        bookmarkBar.setPadding(dp(8), 0, dp(8), dp(3));
+        marks.addView(bookmarkBar);
+        bookmarkScroll = marks;
+        chrome.addView(marks);
+
+        chrome.addView(buildFindBar());
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setProgressTintList(ColorStateList.valueOf(0xFF8AB4F8));
-        progress.setProgressBackgroundTintList(ColorStateList.valueOf(TOOLBAR));
-        progress.setBackgroundColor(TOOLBAR);
+        progress.setProgressTintList(ColorStateList.valueOf(theme.accent));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(theme.toolbar));
+        progress.setBackgroundColor(theme.toolbar);
         chrome.addView(progress, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
-
-        view = new GeckoView(this);
         root.addView(chrome);
-        FrameLayout pages = new FrameLayout(this);
-        pages.addView(view);
+
+        LinearLayout panes = new LinearLayout(this);
+        FrameLayout main = new FrameLayout(this);
+        view = new GeckoView(this);
+        main.addView(view);
         home = new HomePage(this, new HomePage.Host() {
             @Override
             public void open(String input) {
@@ -314,155 +297,155 @@ public class MainActivity extends Activity {
             }
         }, icons);
         home.setVisibility(View.GONE);
-        pages.addView(home);
-        root.addView(pages, new LinearLayout.LayoutParams(
+        main.addView(home);
+        panes.addView(main, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+        sidePane = new LinearLayout(this);
+        sidePane.setOrientation(LinearLayout.VERTICAL);
+        sidePane.setVisibility(View.GONE);
+        sidePane.setPadding(dp(2), 0, 0, 0);
+        sidePane.addView(ui.button(R.drawable.ic_close, R.string.split_end, v -> endSplit()),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22)));
+        sideView = new GeckoView(this);
+        sidePane.addView(sideView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        panes.addView(sidePane, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        root.addView(panes, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
         setContentView(root);
         root.getViewTreeObserver().addOnGlobalLayoutListener(() -> avoidKeyboard(root));
+        drawBookmarkBar();
     }
 
-    /** Di layar tegak, kolom alamat memakai seluruh ruang. */
+    private View buildToolbar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(theme.toolbar);
+        bar.setPadding(dp(4), dp(3), dp(4), dp(3));
+        backButton = ui.button(R.drawable.ic_back, R.string.back, v -> goBack());
+        forwardButton = ui.button(R.drawable.ic_forward, R.string.forward, v -> goForward());
+        reloadButton = ui.button(R.drawable.ic_reload, R.string.reload, v -> reloadOrStop());
+        for (ImageButton b : new ImageButton[] {backButton, forwardButton, reloadButton}) {
+            bar.addView(b, new LinearLayout.LayoutParams(dp(32), dp(30)));
+        }
+
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setBackground(ui.rounded(theme.field, 4));
+        pill.setPadding(dp(12), 0, dp(4), 0);
+        lock = new ImageView(this);
+        lock.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        lock.setContentDescription(getString(R.string.search_engine));
+        View.OnClickListener iconClick = v -> {
+            if (engineArrow.getVisibility() == View.VISIBLE) chooseEngine(v);
+            else focusAddress();
+        };
+        lock.setOnClickListener(iconClick);
+        pill.addView(lock, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        engineArrow = new ImageView(this);
+        engineArrow.setImageResource(R.drawable.ic_chevron);
+        engineArrow.setColorFilter(theme.text);
+        engineArrow.setOnClickListener(iconClick);
+        pill.addView(engineArrow, new LinearLayout.LayoutParams(dp(14), dp(24)));
+
+        address = new AutoCompleteTextView(this);
+        address.setBackground(null);
+        address.setPadding(dp(8), 0, 0, 0);
+        address.setSingleLine(true);
+        address.setTextSize(13);
+        address.setTextColor(theme.text);
+        address.setHintTextColor(theme.dim);
+        address.setHint(getString(R.string.address_hint, engine.label));
+        address.setSelectAllOnFocus(true);
+        address.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        address.setInputType(EditorInfo.TYPE_CLASS_TEXT | EditorInfo.TYPE_TEXT_VARIATION_URI);
+        address.setThreshold(1);
+        address.setDropDownBackgroundDrawable(new ColorDrawable(theme.card));
+        address.setAdapter(new Suggestions());
+        address.setOnItemClickListener((parent, v, position, id) ->
+                load(parent.getItemAtPosition(position).toString()));
+        address.setOnFocusChangeListener((v, focused) -> updateToolbar());
+        address.setOnEditorActionListener((v, action, event) -> {
+            if (event != null && event.getAction() != KeyEvent.ACTION_DOWN) return true;
+            load(address.getText().toString());
+            return true;
+        });
+        pill.addView(address, new LinearLayout.LayoutParams(0, dp(30), 1));
+        pill.addView(ui.button(R.drawable.ic_translate, R.string.translate, v -> translate()),
+                new LinearLayout.LayoutParams(dp(28), dp(26)));
+        starButton = ui.button(R.drawable.ic_star, R.string.bookmark_page, v -> toggleBookmark());
+        pill.addView(starButton, new LinearLayout.LayoutParams(dp(28), dp(26)));
+
+        LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(0, dp(30), 1);
+        pillParams.setMargins(dp(6), 0, dp(6), 0);
+        leftSpace = new View(this);
+        rightSpace = new View(this);
+        bar.addView(leftSpace, new LinearLayout.LayoutParams(0, 1, 0.12f));
+        bar.addView(pill, pillParams);
+        bar.addView(rightSpace, new LinearLayout.LayoutParams(0, 1, 0.12f));
+        adjustSpaces(getResources().getConfiguration());
+        bar.addView(ui.button(R.drawable.ic_puzzle, R.string.extensions, v -> extensions.show()),
+                new LinearLayout.LayoutParams(dp(32), dp(30)));
+        bar.addView(ui.button(R.drawable.ic_menu, R.string.menu, this::showMenu),
+                new LinearLayout.LayoutParams(dp(32), dp(30)));
+        return bar;
+    }
+
+    private View buildFindBar() {
+        findBar = new LinearLayout(this);
+        findBar.setGravity(Gravity.CENTER_VERTICAL);
+        findBar.setBackgroundColor(theme.toolbar);
+        findBar.setPadding(dp(8), 0, dp(8), dp(3));
+        findBar.setVisibility(View.GONE);
+        findInput = new EditText(this);
+        findInput.setHint(R.string.find);
+        findInput.setHintTextColor(theme.dim);
+        findInput.setTextColor(theme.text);
+        findInput.setTextSize(13);
+        findInput.setSingleLine(true);
+        findInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        findInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+                find(s.toString(), 0);
+            }
+
+            @Override
+            public void afterTextChanged(Editable e) {
+            }
+        });
+        findInput.setOnEditorActionListener((v, action, event) -> {
+            if (event == null) find(null, 0);
+            else if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                find(null, event.isShiftPressed() ? GeckoSession.FINDER_FIND_BACKWARDS : 0);
+            }
+            return true;
+        });
+        findBar.addView(findInput, new LinearLayout.LayoutParams(dp(280), dp(34)));
+        findCount = new TextView(this);
+        findCount.setTextColor(theme.dim);
+        findCount.setPadding(dp(8), 0, dp(8), 0);
+        findBar.addView(findCount);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(30), dp(28));
+        findBar.addView(ui.button(R.drawable.ic_up, R.string.back,
+                v -> find(null, GeckoSession.FINDER_FIND_BACKWARDS)), size);
+        findBar.addView(ui.button(R.drawable.ic_chevron, R.string.forward, v -> find(null, 0)), size);
+        findBar.addView(ui.button(R.drawable.ic_close, R.string.close, v -> closeFind()), size);
+        return findBar;
+    }
+
     private void adjustSpaces(Configuration config) {
         int visibility = config.orientation == Configuration.ORIENTATION_LANDSCAPE
                 ? View.VISIBLE : View.GONE;
         leftSpace.setVisibility(visibility);
         rightSpace.setVisibility(visibility);
-    }
-
-    private void showTabList(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        for (int i = 0; i < tabs.size(); i++) menu.getMenu().add(0, i, i, tabs.get(i).title);
-        menu.setOnMenuItemClickListener(item -> {
-            select(tabs.get(item.getItemId()));
-            return true;
-        });
-        menu.show();
-    }
-
-    private GradientDrawable rounded(int color, int top, int bottom) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        float t = dp(top);
-        float b = dp(bottom);
-        d.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
-        return d;
-    }
-
-    /** Latar yang menyala saat disorot mouse atau ditekan. */
-    private StateListDrawable hover(int normal, int active, int top, int bottom) {
-        StateListDrawable d = new StateListDrawable();
-        d.addState(new int[] {android.R.attr.state_pressed}, rounded(active, top, bottom));
-        d.addState(new int[] {android.R.attr.state_hovered}, rounded(active, top, bottom));
-        d.addState(new int[0], rounded(normal, top, bottom));
-        return d;
-    }
-
-    private ImageButton iconButton(int icon, String name, View.OnClickListener click) {
-        ImageButton b = new ImageButton(this);
-        b.setImageResource(icon);
-        b.setScaleType(ImageView.ScaleType.CENTER);
-        b.setPadding(0, 0, 0, 0);
-        b.setBackground(hover(Color.TRANSPARENT, 0x22FFFFFF, 6, 6));
-        b.setContentDescription(name);
-        b.setTooltipText(name);
-        b.setFocusable(false);
-        b.setOnClickListener(click);
-        return b;
-    }
-
-    private void showMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        String[] items = {"Tab baru\tCtrl+T", "Duplikat tab", "Tutup tab\tCtrl+W",
-                "Muat ulang\tCtrl+R", "Salin alamat", "Ukuran halaman\u2026",
-                "Tambahkan ke pintasan",
-                "Pengaturan\u2026"};
-        for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i, i, items[i]);
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 0: newTab(HOME); break;
-                case 1: newTab(current.url); break;
-                case 2: close(current); break;
-                case 3: current.session.reload(); break;
-                case 5: choosePageWidth(); break;
-                case 6:
-                    if (isHome(current.url)) home.add("", "");
-                    else home.add(current.title, current.url);
-                    break;
-                case 7: chooseDisplayMode(); break;
-                default:
-                    getSystemService(ClipboardManager.class)
-                            .setPrimaryClip(ClipData.newPlainText("Alamat", shown(current.url)));
-            }
-            return true;
-        });
-        menu.show();
-    }
-
-    /** Klik kanan pada tab. */
-    private void showTabMenu(View anchor, Tab tab) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 0, 0, "Muat ulang");
-        menu.getMenu().add(0, 1, 1, "Duplikat");
-        menu.getMenu().add(0, 2, 2, "Tutup");
-        menu.getMenu().add(0, 3, 3, "Tutup tab lain");
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 0: select(tab); tab.session.reload(); break;
-                case 1: newTab(tab.url); break;
-                case 2: close(tab); break;
-                default:
-                    select(tab);
-                    for (Tab other : new ArrayList<>(tabs)) {
-                        if (other != tab) close(other);
-                    }
-            }
-            return true;
-        });
-        menu.show();
-    }
-
-    private void chooseEngine(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        for (Engine e : Engine.values()) {
-            menu.getMenu().add(0, e.ordinal(), e.ordinal(),
-                    (e == engine ? "\u2713  " : "     ") + e.label);
-        }
-        menu.setOnMenuItemClickListener(item -> {
-            engine = Engine.values()[item.getItemId()];
-            getSharedPreferences("settings", MODE_PRIVATE).edit()
-                    .putInt("engine", engine.ordinal()).apply();
-            address.setHint("Cari dengan " + engine.label + " atau masukkan alamat");
-            home.refreshEngine();
-            updateToolbar();
-            return true;
-        });
-        menu.show();
-    }
-
-    private void reloadOrStop() {
-        if (current.loading) current.session.stop();
-        else current.session.reload();
-    }
-
-    /** Samakan tombol, gembok, dan garis muat dengan tab yang aktif. */
-    private void updateToolbar() {
-        if (current == null) return;
-        backButton.setEnabled(current.back);
-        backButton.setAlpha(current.back ? 1f : 0.35f);
-        forwardButton.setEnabled(current.forward);
-        forwardButton.setAlpha(current.forward ? 1f : 0.35f);
-        reloadButton.setImageResource(current.loading ? R.drawable.ic_close : R.drawable.ic_reload);
-        boolean padlock = current.secure && !isHome(current.url) && !address.hasFocus();
-        if (padlock) {
-            lock.setTag(null);
-            lock.setImageResource(R.drawable.ic_lock);
-        } else {
-            icons.into(lock, engine.home, engine.label);
-        }
-        engineArrow.setVisibility(padlock ? View.GONE : View.VISIBLE);
-        home.setVisibility(isHome(current.url) && !fullScreen ? View.VISIBLE : View.GONE);
-        progress.setProgress(current.progress);
-        progress.setAlpha(current.loading ? 1f : 0f);
     }
 
     /** Pada layar penuh, ruang untuk keyboard layar harus diberikan sendiri. */
@@ -476,64 +459,30 @@ public class MainActivity extends Activity {
         if (root.getPaddingBottom() != padding) root.setPadding(0, 0, 0, padding);
     }
 
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
+    // ------------------------------------------------------------------ tab
 
     /** Lebar tab menyusut saat tab bertambah, seperti di PC. */
     private void drawTabs() {
         tabBar.removeAllViews();
-        int available = getResources().getDisplayMetrics().widthPixels - dp(96);
-        int width = Math.max(dp(110), Math.min(dp(220), available / Math.max(1, tabs.size())));
+        int pinned = 0;
+        for (Tab tab : tabs) {
+            if (tab.pinned) pinned++;
+        }
+        int available = getResources().getDisplayMetrics().widthPixels - dp(96) - pinned * dp(41);
+        int width = Math.max(dp(110),
+                Math.min(dp(220), available / Math.max(1, tabs.size() - pinned)));
         View active = null;
         for (Tab tab : tabs) {
-            LinearLayout item = new LinearLayout(this);
-            item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(8), 0, dp(6), 0);
-            item.setBackground(tab == current ? rounded(TOOLBAR, 4, 4)
-                    : hover(STRIP, 0xFF3D4350, 4, 4));
-            item.setClickable(true);
-            item.setOnClickListener(v -> select(tab));
-            item.setOnLongClickListener(v -> {
-                showTabMenu(v, tab);
-                return true;
-            });
-            item.setOnContextClickListener(v -> {
-                showTabMenu(v, tab);
-                return true;
-            });
-            // Klik tengah menutup tab.
-            item.setOnGenericMotionListener((v, event) -> {
-                if (event.getActionMasked() != MotionEvent.ACTION_BUTTON_PRESS
-                        || event.getActionButton() != MotionEvent.BUTTON_TERTIARY) return false;
-                v.post(() -> close(tab));
-                return true;
-            });
-            ImageView favicon = new ImageView(this);
-            favicon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            if (isHome(tab.url)) favicon.setImageResource(R.drawable.ic_logo);
-            else icons.into(favicon, tab.url, R.drawable.ic_globe);
-            LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(16), dp(16));
-            iconSize.setMargins(0, 0, dp(7), 0);
-            item.addView(favicon, iconSize);
-            tab.label = new TextView(this);
-            tab.label.setText(tab.title);
-            tab.label.setTextSize(12);
-            tab.label.setTextColor(tab == current ? TEXT : DIM);
-            tab.label.setSingleLine(true);
-            tab.label.setEllipsize(TextUtils.TruncateAt.END);
-            item.addView(tab.label, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            item.addView(iconButton(R.drawable.ic_close, "Tutup tab", v -> close(tab)),
-                    new LinearLayout.LayoutParams(dp(20), dp(20)));
-            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(width, dp(30));
-            size.setMargins(0, 0, dp(3), 0);
+            View item = tabView(tab);
+            LinearLayout.LayoutParams size =
+                    new LinearLayout.LayoutParams(tab.pinned ? dp(38) : width, dp(30));
+            size.setMarginEnd(dp(3));
             tabBar.addView(item, size);
             if (tab == current) active = item;
         }
         LinearLayout.LayoutParams plus = new LinearLayout.LayoutParams(dp(28), dp(26));
-        plus.setMargins(dp(4), 0, 0, 0);
-        tabBar.addView(iconButton(R.drawable.ic_plus, "Tab baru", v -> newTab(HOME)), plus);
+        plus.setMarginStart(dp(4));
+        tabBar.addView(ui.button(R.drawable.ic_plus, R.string.new_tab, v -> newTab(HOME)), plus);
         if (active != null) {
             View shown = active;
             shown.post(() -> shown.requestRectangleOnScreen(
@@ -541,56 +490,181 @@ public class MainActivity extends Activity {
         }
     }
 
+    private View tabView(Tab tab) {
+        LinearLayout item = new LinearLayout(this);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setPadding(dp(tab.pinned ? 11 : 8), 0, dp(tab.pinned ? 0 : 6), 0);
+        int normal = tab.privateMode ? 0xFF3B2B5E : theme.strip;
+        item.setBackground(tab == current ? ui.rounded(theme.toolbar, 4) : ui.hover(normal, 4));
+        item.setClickable(true);
+        item.setOnClickListener(v -> select(tab));
+        item.setOnLongClickListener(v -> {
+            showTabMenu(v, tab);
+            return true;
+        });
+        item.setOnContextClickListener(v -> {
+            showTabMenu(v, tab);
+            return true;
+        });
+        // Klik tengah menutup tab.
+        item.setOnGenericMotionListener((v, event) -> {
+            if (event.getActionMasked() != MotionEvent.ACTION_BUTTON_PRESS
+                    || event.getActionButton() != MotionEvent.BUTTON_TERTIARY) return false;
+            v.post(() -> close(tab));
+            return true;
+        });
+        makeDraggable(item, tab);
+
+        ImageView favicon = new ImageView(this);
+        favicon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (isHome(tab.url)) favicon.setImageResource(R.drawable.ic_logo);
+        else icons.into(favicon, tab.url, R.drawable.ic_globe);
+        LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(16), dp(16));
+        iconSize.setMarginEnd(dp(7));
+        item.addView(favicon, iconSize);
+        tab.label = null;
+        if (tab.pinned) return item;
+
+        tab.label = new TextView(this);
+        tab.label.setText(titleOf(tab));
+        tab.label.setTextSize(12);
+        boolean bright = tab == current || tab.privateMode;
+        tab.label.setTextColor(tab.privateMode && tab != current ? Color.WHITE
+                : bright ? theme.text : theme.dim);
+        tab.label.setSingleLine(true);
+        tab.label.setEllipsize(TextUtils.TruncateAt.END);
+        item.addView(tab.label, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        item.addView(ui.button(R.drawable.ic_close, R.string.close_tab, v -> close(tab)),
+                new LinearLayout.LayoutParams(dp(20), dp(20)));
+        return item;
+    }
+
+    /** Seret tab untuk mengubah urutan. */
+    private void makeDraggable(View item, Tab tab) {
+        float[] start = new float[2];
+        int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        item.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                start[0] = event.getX();
+                start[1] = event.getY();
+            } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE
+                    && Math.hypot(event.getX() - start[0], event.getY() - start[1]) > slop * 2) {
+                v.cancelLongPress();
+                v.setPressed(false);
+                v.startDragAndDrop(ClipData.newPlainText("", ""),
+                        new View.DragShadowBuilder(v), tab, 0);
+                return true;
+            }
+            return false;
+        });
+        item.setOnDragListener((v, event) -> {
+            if (event.getAction() == DragEvent.ACTION_DROP) {
+                Object dragged = event.getLocalState();
+                int to = tabs.indexOf(tab);
+                if (dragged instanceof Tab && dragged != tab
+                        && ((Tab) dragged).pinned == tab.pinned && tabs.remove(dragged)) {
+                    tabs.add(to, (Tab) dragged);
+                    tabBar.post(this::drawTabs);
+                }
+            }
+            return true;
+        });
+    }
+
+    private String titleOf(Tab tab) {
+        if (isHome(tab.url)) {
+            return getString(tab.privateMode ? R.string.private_tab : R.string.new_tab);
+        }
+        if (!tab.title.isEmpty()) return tab.title;
+        String host = Uri.parse(tab.url).getHost();
+        return host == null ? tab.url : host;
+    }
+
     /** Membuat tab tanpa membuka sesinya. */
-    private Tab createTab(String url) {
+    private Tab createTab(String url, boolean privateMode) {
         Tab tab = new Tab();
         tab.url = url;
+        tab.privateMode = privateMode;
         tab.session = new GeckoSession(new GeckoSessionSettings.Builder()
                 .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_DESKTOP)
                 .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_DESKTOP)
+                .usePrivateMode(privateMode)
                 .build());
         attach(tab);
         tabs.add(tab);
         return tab;
     }
 
-    private void newTab(String url) {
-        Tab tab = createTab(url);
+    private void open(Tab tab) {
         tab.session.open(runtime);
-        tab.session.loadUri(url);
+        tab.session.loadUri(tab.url);
+    }
+
+    private void newTab(String url) {
+        newTab(url, false);
+    }
+
+    private void newTab(String url, boolean privateMode) {
+        Tab tab = createTab(url, privateMode);
+        open(tab);
         select(tab);
-        if (HOME.equals(url)) focusAddress();
+        if (isHome(url)) focusAddress();
+    }
+
+    /** Tab untuk popup atau ekstensi. GeckoView yang membuka sesinya. */
+    private GeckoSession childTab(String url, boolean privateMode) {
+        Tab child = createTab(url, privateMode);
+        view.post(() -> waitAndSelect(child, 0));
+        return child.session;
+    }
+
+    /** Sesi dari onNewSession belum langsung terbuka, jadi ditunggu sebentar. */
+    private void waitAndSelect(Tab tab, int tries) {
+        if (!tabs.contains(tab)) return;
+        if (tab.session.isOpen()) {
+            select(tab);
+        } else if (tries < 50) {
+            view.postDelayed(() -> waitAndSelect(tab, tries + 1), 100);
+        }
     }
 
     private void select(Tab tab) {
+        if (tab == side) endSplit();
         if (current != tab) {
+            closeFind();
             if (current != null) {
-                current.session.setActive(false);
+                setActive(current, false);
                 view.releaseSession();
             }
             current = tab;
             // Tab hasil pemulihan baru dimuat saat pertama dibuka, supaya hemat RAM.
-            if (!tab.session.isOpen() && !tab.url.isEmpty()) {
-                tab.session.open(runtime);
-                tab.session.loadUri(tab.url);
-            }
+            if (!tab.session.isOpen() && !tab.url.isEmpty()) open(tab);
             if (tab.session.isOpen()) show(tab);
         }
-        address.setText(shown(tab.url));
+        address.setText(shown(tab.url), false);
         drawTabs();
         updateToolbar();
     }
 
+    private void setActive(Tab tab, boolean active) {
+        if (!tab.session.isOpen()) return;
+        tab.session.setActive(active);
+        runtime.getWebExtensionController().setTabActive(tab.session, active);
+    }
+
     private void show(Tab tab) {
         view.setSession(tab.session);
-        tab.session.setActive(true);
+        setActive(tab, true);
         view.requestFocus();
     }
 
     private void close(Tab tab) {
         int index = tabs.indexOf(tab);
         if (index < 0) return;
+        if (tab == side) endSplit();
         tabs.remove(index);
+        if (!tab.privateMode && !isHome(tab.url)) closed.add(tab.url);
         if (tab == current) {
             view.releaseSession();
             current = null;
@@ -601,13 +675,85 @@ public class MainActivity extends Activity {
         else drawTabs();
     }
 
+    private void reopen() {
+        if (!closed.isEmpty()) newTab(closed.remove(closed.size() - 1));
+    }
+
+    private void togglePin(Tab tab) {
+        tabs.remove(tab);
+        tab.pinned = !tab.pinned;
+        int pinned = 0;
+        for (Tab other : tabs) {
+            if (other.pinned) pinned++;
+        }
+        tabs.add(pinned, tab);
+        drawTabs();
+    }
+
+    /** Tampilkan tab lain di panel kanan. */
+    private void split(Tab tab) {
+        endSplit();
+        if (tab == current) return;
+        side = tab;
+        if (!tab.session.isOpen()) open(tab);
+        sideView.setSession(tab.session);
+        setActive(tab, true);
+        sidePane.setVisibility(View.VISIBLE);
+    }
+
+    private void toggleSplit() {
+        if (side != null) {
+            endSplit();
+            return;
+        }
+        for (Tab tab : tabs) {
+            if (tab != current && !isHome(tab.url)) {
+                split(tab);
+                return;
+            }
+        }
+        Tab tab = createTab(engine.home, current.privateMode);
+        open(tab);
+        split(tab);
+        drawTabs();
+    }
+
+    private void endSplit() {
+        if (side == null) return;
+        sideView.releaseSession();
+        side.session.setActive(false);
+        side = null;
+        sidePane.setVisibility(View.GONE);
+    }
+
+    private void revive(Tab tab) {
+        if (tab == side) endSplit();
+        if (tab == current) {
+            view.releaseSession();
+            open(tab);
+            show(tab);
+        }
+        // Tab lain dibuka lagi saat dipilih.
+    }
+
     private void attach(Tab tab) {
         tab.session.setPromptDelegate(prompts);
+        tab.session.setTranslationsSessionDelegate(
+                new TranslationsController.SessionTranslation.Delegate() {
+                    @Override
+                    public void onTranslationStateChange(GeckoSession s,
+                            TranslationsController.SessionTranslation.TranslationState state) {
+                        if (state != null && state.detectedLanguages != null) {
+                            tab.language = state.detectedLanguages.docLangTag;
+                        }
+                    }
+                });
         tab.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
             @Override
             public void onPageStart(GeckoSession s, String url) {
                 tab.loading = true;
                 tab.progress = 5;
+                tab.language = null;
                 if (tab == current) updateToolbar();
             }
 
@@ -620,6 +766,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStop(GeckoSession s, boolean success) {
                 tab.loading = false;
+                if (success) remember(tab);
                 if (tab == current) updateToolbar();
             }
 
@@ -635,12 +782,11 @@ public class MainActivity extends Activity {
                     List<GeckoSession.PermissionDelegate.ContentPermission> permissions,
                     Boolean gesture) {
                 if (url == null || "about:blank".equals(url)) return;
+                if (!url.equals(tab.url)) tab.title = "";
                 tab.url = url;
-                if (tab == current) {
-                    if (!address.hasFocus()) address.setText(shown(url));
-                    drawTabs();
-                    updateToolbar();
-                }
+                if (tab == current && !address.hasFocus()) address.setText(shown(url), false);
+                drawTabs();
+                if (tab == current) updateToolbar();
             }
 
             @Override
@@ -659,24 +805,25 @@ public class MainActivity extends Activity {
             @Override
             public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest request) {
                 String scheme = Uri.parse(request.uri).getScheme();
-                boolean web = scheme != null && scheme.matches("(?i)https?|about|data|blob")
+                boolean web = scheme != null
+                        && scheme.matches("(?i)https?|about|data|blob|moz-extension")
                         || request.uri.startsWith("resource://android/assets/");
                 return GeckoResult.fromValue(web ? AllowOrDeny.ALLOW : AllowOrDeny.DENY);
             }
 
-            /** Jendela baru dibuka sebagai tab baru. GeckoView yang membuka sesinya. */
+            /** Jendela baru dibuka sebagai tab baru. */
             @Override
             public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String uri) {
-                Tab child = createTab(uri);
-                view.post(() -> waitAndSelect(child, 0));
-                return GeckoResult.fromValue(child.session);
+                return GeckoResult.fromValue(childTab(uri, tab.privateMode));
             }
         });
         tab.session.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override
             public void onTitleChange(GeckoSession s, String title) {
-                tab.title = title == null || title.isEmpty() ? "Tab" : title;
-                if (tab.label != null) tab.label.setText(tab.title);
+                tab.title = title == null ? "" : title;
+                if (tab.label != null) tab.label.setText(titleOf(tab));
+                Store.Entry entry = tab.privateMode ? null : history.find(tab.url);
+                if (entry != null && !tab.title.isEmpty()) entry.title = tab.title;
             }
 
             @Override
@@ -688,12 +835,17 @@ public class MainActivity extends Activity {
             public void onFullScreen(GeckoSession s, boolean full) {
                 fullScreen = full;
                 chrome.setVisibility(full ? View.GONE : View.VISIBLE);
+                sidePane.setVisibility(!full && side != null ? View.VISIBLE : View.GONE);
+            }
+
+            @Override
+            public void onContextMenu(GeckoSession s, int x, int y, ContextElement element) {
+                showPageMenu(tab, element, x, y);
             }
 
             @Override
             public void onExternalResponse(GeckoSession s, WebResponse response) {
-                Toast.makeText(MainActivity.this, "Unduhan belum didukung di versi ini",
-                        Toast.LENGTH_SHORT).show();
+                downloads.save(response);
             }
 
             @Override
@@ -708,53 +860,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Sesi dari onNewSession belum langsung terbuka, jadi ditunggu sebentar. */
-    private void waitAndSelect(Tab tab, int tries) {
-        if (!tabs.contains(tab)) return;
-        if (tab.session.isOpen()) {
-            select(tab);
-        } else if (tries < 50) {
-            view.postDelayed(() -> waitAndSelect(tab, tries + 1), 100);
-        }
-    }
-
-    private void revive(Tab tab) {
-        if (tab == current) {
-            view.releaseSession();
-            tab.session.open(runtime);
-            tab.session.loadUri(tab.url);
-            show(tab);
-        }
-        // Tab lain dibuka lagi saat dipilih.
-    }
-
-    private void load(String text) {
-        String input = text.trim();
-        if (input.isEmpty()) return;
-        String url;
-        if (input.matches("(?i)(https?://|about:|resource://android/).*")) {
-            url = input;
-        } else if (!input.contains(" ")
-                && input.matches("(?i)(localhost|[^/]+\\.[a-z0-9-]{2,})(:\\d+)?(/.*)?")) {
-            url = "https://" + input;
-        } else {
-            url = engine.search + Uri.encode(input);
-        }
-        current.url = url;
-        current.session.loadUri(url);
-        address.setText(shown(url));
-        address.clearFocus();
-        view.requestFocus();
-        updateToolbar();
-    }
-
-    private void goBack() {
-        if (current.back) current.session.goBack();
-    }
-
-    private void goForward() {
-        if (current.forward) current.session.goForward();
-    }
+    // ------------------------------------------------------------------ alamat dan toolbar
 
     private static boolean isHome(String url) {
         return HOME.equals(url);
@@ -765,10 +871,514 @@ public class MainActivity extends Activity {
         return isHome(url) ? "" : url;
     }
 
+    private void load(String text) {
+        String input = text.trim();
+        if (input.isEmpty()) return;
+        String url;
+        if (input.matches("(?i)(https?://|about:|moz-extension://|resource://android/).*")) {
+            url = input;
+        } else if (!input.contains(" ")
+                && input.matches("(?i)(localhost|[^/]+\\.[a-z0-9-]{2,})(:\\d+)?(/.*)?")) {
+            url = "https://" + input;
+        } else {
+            url = engine.search + Uri.encode(input);
+        }
+        current.url = url;
+        current.title = "";
+        current.session.loadUri(url);
+        address.setText(shown(url), false);
+        address.dismissDropDown();
+        address.clearFocus();
+        view.requestFocus();
+        updateToolbar();
+    }
+
     private void focusAddress() {
         address.requestFocus();
         address.selectAll();
     }
+
+    private void goBack() {
+        if (current.back) current.session.goBack();
+    }
+
+    private void goForward() {
+        if (current.forward) current.session.goForward();
+    }
+
+    private void reloadOrStop() {
+        if (current.loading) current.session.stop();
+        else current.session.reload();
+    }
+
+    private void updateToolbar() {
+        if (current == null) return;
+        backButton.setEnabled(current.back);
+        backButton.setAlpha(current.back ? 1f : 0.35f);
+        forwardButton.setEnabled(current.forward);
+        forwardButton.setAlpha(current.forward ? 1f : 0.35f);
+        reloadButton.setImageResource(current.loading ? R.drawable.ic_close : R.drawable.ic_reload);
+        boolean padlock = current.secure && !isHome(current.url) && !address.hasFocus();
+        if (padlock) {
+            lock.setTag(null);
+            lock.setImageResource(R.drawable.ic_lock);
+            lock.setColorFilter(theme.text);
+        } else {
+            lock.clearColorFilter();
+            icons.into(lock, engine.home, engine.label);
+        }
+        engineArrow.setVisibility(padlock ? View.GONE : View.VISIBLE);
+        boolean marked = bookmarks.find(current.url) != null;
+        starButton.setImageResource(marked ? R.drawable.ic_star_full : R.drawable.ic_star);
+        starButton.setColorFilter(marked ? theme.accent : theme.text);
+        home.setVisibility(isHome(current.url) && !fullScreen ? View.VISIBLE : View.GONE);
+        progress.setProgress(current.progress);
+        progress.setAlpha(current.loading ? 1f : 0f);
+    }
+
+    /** Saran alamat dari bookmark dan riwayat. */
+    private class Suggestions extends ArrayAdapter<String> {
+        private final List<String> found = new ArrayList<>();
+
+        Suggestions() {
+            super(MainActivity.this, android.R.layout.simple_dropdown_item_1line);
+        }
+
+        @Override
+        public int getCount() {
+            return found.size();
+        }
+
+        @Override
+        public String getItem(int position) {
+            return found.get(position);
+        }
+
+        @Override
+        public View getView(int position, View reused, ViewGroup parent) {
+            TextView row = (TextView) super.getView(position, reused, parent);
+            row.setTextColor(theme.text);
+            row.setTextSize(12);
+            return row;
+        }
+
+        @Override
+        public Filter getFilter() {
+            return new Filter() {
+                @Override
+                protected FilterResults performFiltering(CharSequence input) {
+                    return new FilterResults();
+                }
+
+                @Override
+                protected void publishResults(CharSequence input, FilterResults results) {
+                    found.clear();
+                    String words = input == null ? "" : input.toString().toLowerCase();
+                    if (!words.isEmpty()) {
+                        collect(bookmarks, words);
+                        collect(history, words);
+                    }
+                    notifyDataSetChanged();
+                }
+            };
+        }
+
+        private void collect(Store store, String words) {
+            for (Store.Entry e : store.entries) {
+                if (found.size() >= 6) return;
+                if ((e.title + " " + e.url).toLowerCase().contains(words)
+                        && !found.contains(e.url)) {
+                    found.add(e.url);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ bookmark dan riwayat
+
+    private void remember(Tab tab) {
+        if (tab.privateMode || !tab.url.matches("(?i)https?://.*")) return;
+        history.put(tab.title.isEmpty() ? tab.url : tab.title, tab.url);
+    }
+
+    private void toggleBookmark() {
+        if (isHome(current.url)) return;
+        Store.Entry entry = bookmarks.find(current.url);
+        if (entry == null) {
+            bookmarks.put(titleOf(current), current.url);
+            toast(R.string.bookmark_added);
+        } else {
+            bookmarks.entries.remove(entry);
+            toast(R.string.bookmark_removed);
+        }
+        bookmarks.save();
+        drawBookmarkBar();
+        updateToolbar();
+    }
+
+    private void drawBookmarkBar() {
+        bookmarkBar.removeAllViews();
+        boolean visible = prefs.getBoolean("bookmarksBar", true) && !bookmarks.entries.isEmpty();
+        bookmarkScroll.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        for (Store.Entry e : bookmarks.entries.subList(0, Math.min(40, bookmarks.entries.size()))) {
+            LinearLayout item = new LinearLayout(this);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(6), 0, dp(8), 0);
+            item.setBackground(ui.hover(Color.TRANSPARENT, 4));
+            item.setClickable(true);
+            item.setOnClickListener(v -> load(e.url));
+            item.setOnContextClickListener(v -> {
+                showBookmarkMenu(v, e);
+                return true;
+            });
+            item.setOnLongClickListener(v -> {
+                showBookmarkMenu(v, e);
+                return true;
+            });
+            ImageView icon = new ImageView(this);
+            icons.into(icon, e.url, R.drawable.ic_globe);
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(13), dp(13));
+            size.setMarginEnd(dp(5));
+            item.addView(icon, size);
+            TextView name = new TextView(this);
+            name.setText(e.title);
+            name.setTextSize(11);
+            name.setTextColor(theme.text);
+            name.setSingleLine(true);
+            name.setMaxWidth(dp(130));
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            item.addView(name);
+            bookmarkBar.addView(item, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(24)));
+        }
+    }
+
+    private void showBookmarkMenu(View anchor, Store.Entry entry) {
+        Ui.Menu menu = new Ui.Menu();
+        menu.add(getString(R.string.open_new), () -> newTab(entry.url));
+        menu.add(getString(R.string.edit), () -> {
+            EditText name = new EditText(this);
+            name.setText(entry.title);
+            ui.show(new AlertDialog.Builder(this).setTitle(R.string.edit).setView(name)
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        entry.title = name.getText().toString().trim();
+                        bookmarks.save();
+                        drawBookmarkBar();
+                    })
+                    .setNegativeButton(R.string.cancel, null));
+        });
+        menu.add(getString(R.string.delete), () -> {
+            bookmarks.entries.remove(entry);
+            bookmarks.save();
+            drawBookmarkBar();
+            updateToolbar();
+        });
+        ui.popup(anchor, menu, icons);
+    }
+
+    private void showStore(int title, Store store, boolean isDownloads) {
+        Library.show(ui, title, () -> {
+            List<Library.Row> rows = new ArrayList<>();
+            for (Store.Entry e : store.entries) {
+                String detail = isDownloads ? DateUtils.getRelativeTimeSpanString(e.time).toString()
+                        : e.url;
+                rows.add(new Library.Row(e.title, detail,
+                        isDownloads ? () -> downloads.open(e.url) : () -> load(e.url),
+                        () -> {
+                            store.entries.remove(e);
+                            store.save();
+                            drawBookmarkBar();
+                            updateToolbar();
+                        }));
+            }
+            return rows;
+        }, () -> {
+            store.entries.clear();
+            store.save();
+            drawBookmarkBar();
+            updateToolbar();
+        });
+    }
+
+    private void showPasswords() {
+        Library.show(ui, R.string.passwords, () -> {
+            List<Library.Row> rows = new ArrayList<>();
+            for (Autocomplete.LoginEntry login : passwords.logins) {
+                rows.add(new Library.Row(login.origin, login.username, null,
+                        () -> passwords.remove(login)));
+            }
+            return rows;
+        }, null);
+    }
+
+    // ------------------------------------------------------------------ cari, simpan, terjemah
+
+    private void openFind() {
+        findBar.setVisibility(View.VISIBLE);
+        current.session.getFinder().setDisplayFlags(GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL);
+        findInput.requestFocus();
+        findInput.selectAll();
+    }
+
+    private void closeFind() {
+        if (findBar.getVisibility() != View.VISIBLE) return;
+        findBar.setVisibility(View.GONE);
+        findInput.setText("");
+        findCount.setText("");
+        if (current != null && current.session.isOpen()) current.session.getFinder().clear();
+        view.requestFocus();
+    }
+
+    /** Teks null berarti lanjut ke hasil berikutnya atau sebelumnya. */
+    private void find(String text, int flags) {
+        if (current == null || findBar.getVisibility() != View.VISIBLE) return;
+        if (text != null && text.isEmpty()) {
+            current.session.getFinder().clear();
+            findCount.setText("");
+            return;
+        }
+        current.session.getFinder().find(text, flags).accept(result -> {
+            if (result != null) findCount.setText(result.current + "/" + result.total);
+        });
+    }
+
+    private void savePdf() {
+        String title = titleOf(current).replaceAll("[\\\\/:*?\"<>|]", " ").trim();
+        String name = (title.isEmpty() ? "halaman" : title) + ".pdf";
+        current.session.saveAsPdf().accept(
+                stream -> downloads.save(stream, name, "application/pdf", true),
+                error -> toast(R.string.download_failed));
+    }
+
+    private void translate() {
+        if (!isHome(current.url)) Translator.show(ui, current.session, current.language);
+    }
+
+    private void changeTextSize(float step) {
+        textSize = step == 0 ? 1f : Math.max(0.5f, Math.min(2f, textSize + step));
+        runtime.getSettings().setFontSizeFactor(textSize);
+        prefs.edit().putFloat("textSize", textSize).apply();
+        Toast.makeText(this, Math.round(textSize * 100) + "%", Toast.LENGTH_SHORT).show();
+        current.session.reload();
+    }
+
+    private void copy(String text) {
+        getSystemService(ClipboardManager.class)
+                .setPrimaryClip(ClipData.newPlainText("Election", text));
+    }
+
+    private void toast(int text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    }
+
+    // ------------------------------------------------------------------ menu
+
+    private void showMenu(View anchor) {
+        Ui.Menu m = new Ui.Menu();
+        m.add(getString(R.string.new_tab), "Ctrl+T", () -> newTab(HOME));
+        m.add(getString(R.string.new_private), "Ctrl+Shift+P", () -> newTab(HOME, true));
+        m.add(getString(R.string.reopen), "Ctrl+Shift+T", this::reopen);
+        m.add(getString(side == null ? R.string.split : R.string.split_end), this::toggleSplit);
+        m.add(getString(R.string.bookmarks), "Ctrl+Shift+O",
+                () -> showStore(R.string.bookmarks, bookmarks, false));
+        m.add(getString(R.string.history), "Ctrl+H",
+                () -> showStore(R.string.history, history, false));
+        m.add(getString(R.string.downloads), "Ctrl+J",
+                () -> showStore(R.string.downloads, downloads.store, true));
+        m.add(getString(R.string.extensions), () -> extensions.show());
+        m.add(getString(R.string.translate), this::translate);
+        m.add(getString(R.string.find), "Ctrl+F", this::openFind);
+        m.add(getString(R.string.text_bigger), "Ctrl +", () -> changeTextSize(0.1f));
+        m.add(getString(R.string.text_smaller), "Ctrl \u2212", () -> changeTextSize(-0.1f));
+        m.add(getString(R.string.save_pdf), "Ctrl+P", this::savePdf);
+        m.add(getString(R.string.add_shortcut), () -> {
+            if (isHome(current.url)) home.add("", "");
+            else home.add(titleOf(current), current.url);
+        });
+        m.add(getString(R.string.copy_address), () -> copy(shown(current.url)));
+        m.add(getString(R.string.settings), this::showSettings);
+        ui.popup(anchor, m, icons);
+    }
+
+    private void showTabMenu(View anchor, Tab tab) {
+        Ui.Menu m = new Ui.Menu();
+        m.add(getString(R.string.reload), () -> {
+            select(tab);
+            tab.session.reload();
+        });
+        m.add(getString(R.string.duplicate), () -> newTab(tab.url, tab.privateMode));
+        m.add(getString(tab.pinned ? R.string.unpin : R.string.pin), () -> togglePin(tab));
+        if (tab != current) m.add(getString(R.string.open_split), () -> split(tab));
+        m.add(getString(R.string.close_tab), () -> close(tab));
+        m.add(getString(R.string.close_others), () -> {
+            select(tab);
+            for (Tab other : new ArrayList<>(tabs)) {
+                if (other != tab && !other.pinned) close(other);
+            }
+        });
+        ui.popup(anchor, m, icons);
+    }
+
+    private void showTabList(View anchor) {
+        Ui.Menu m = new Ui.Menu();
+        for (Tab tab : tabs) m.add(titleOf(tab), () -> select(tab)).checked = tab == current;
+        ui.popup(anchor, m, icons);
+    }
+
+    /** Klik kanan atau tekan lama di halaman. */
+    private void showPageMenu(Tab tab, GeckoSession.ContentDelegate.ContextElement element,
+            int x, int y) {
+        Ui.Menu m = new Ui.Menu();
+        String link = element.linkUri;
+        String media = element.srcUri;
+        if (link != null) {
+            m.add(getString(R.string.open_new), () -> newTab(link, tab.privateMode));
+            m.add(getString(R.string.open_private), () -> newTab(link, true));
+            m.add(getString(R.string.open_split), () -> {
+                Tab other = createTab(link, tab.privateMode);
+                open(other);
+                split(other);
+                drawTabs();
+            });
+            m.add(getString(R.string.copy_link), () -> copy(link));
+            m.add(getString(R.string.save_link), () -> downloads.fetch(link));
+        }
+        if (media != null
+                && element.type != GeckoSession.ContentDelegate.ContextElement.TYPE_NONE) {
+            m.add(getString(R.string.open_media), () -> newTab(media, tab.privateMode));
+            m.add(getString(R.string.save_media), () -> downloads.fetch(media));
+            m.add(getString(R.string.copy_address), () -> copy(media));
+        }
+        if (m.items.isEmpty()) {
+            m.add(getString(R.string.back), this::goBack);
+            m.add(getString(R.string.forward), this::goForward);
+            m.add(getString(R.string.reload), () -> current.session.reload());
+            m.add(getString(R.string.bookmark_page), this::toggleBookmark);
+            m.add(getString(R.string.save_pdf), this::savePdf);
+            m.add(getString(R.string.find), this::openFind);
+        }
+        // Jangkar tak terlihat di posisi klik.
+        View anchor = new View(this);
+        FrameLayout parent = (FrameLayout) view.getParent();
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(1, 1);
+        at.leftMargin = Math.max(0, Math.min(x, view.getWidth() - 1));
+        at.topMargin = Math.max(0, Math.min(y, view.getHeight() - 1));
+        parent.addView(anchor, at);
+        anchor.post(() -> ui.popup(anchor, m, icons));
+        anchor.postDelayed(() -> parent.removeView(anchor), 60_000);
+    }
+
+    private void chooseEngine(View anchor) {
+        Ui.Menu m = new Ui.Menu();
+        for (Engine e : Engine.values()) {
+            Ui.Item item = m.add(e.label, () -> {
+                engine = e;
+                prefs.edit().putInt("engine", e.ordinal()).apply();
+                address.setHint(getString(R.string.address_hint, e.label));
+                home.refreshEngine();
+                updateToolbar();
+            });
+            item.iconPage = e.home;
+            item.checked = e == engine;
+        }
+        ui.popup(anchor, m, icons);
+    }
+
+    // ------------------------------------------------------------------ pengaturan
+
+    private int displayMode() {
+        int mode = prefs.getInt("display", 0);
+        return mode >= 0 && mode < DISPLAY_MODES.length ? mode : 0;
+    }
+
+    private void choose(int title, String[] labels, int checked,
+            java.util.function.IntConsumer chosen) {
+        ui.show(new AlertDialog.Builder(this).setTitle(title)
+                .setSingleChoiceItems(labels, checked, (d, i) -> {
+                    d.dismiss();
+                    chosen.accept(i);
+                })
+                .setNegativeButton(R.string.cancel, null));
+    }
+
+    private String[] names(int[] ids) {
+        String[] out = new String[ids.length];
+        for (int i = 0; i < ids.length; i++) out[i] = getString(ids[i]);
+        return out;
+    }
+
+    private void showSettings() {
+        boolean offer = prefs.getBoolean("offerPasswords", true);
+        boolean bar = prefs.getBoolean("bookmarksBar", true);
+        int[] ids = {R.string.display_mode, R.string.page_width, R.string.theme, R.string.language,
+                R.string.search_engine, R.string.passwords, R.string.offer_passwords,
+                R.string.bookmarks_bar, R.string.clear_data};
+        String[] items = names(ids);
+        items[6] += ": " + getString(offer ? R.string.on : R.string.off);
+        items[7] += ": " + getString(bar ? R.string.on : R.string.off);
+        ui.show(new AlertDialog.Builder(this).setTitle(R.string.settings)
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0:
+                            choose(R.string.display_mode, names(DISPLAY_NAMES), displayMode(), i -> {
+                                prefs.edit().putInt("display", i).apply();
+                                setRequestedOrientation(DISPLAY_MODES[i]);
+                            });
+                            break;
+                        case 1: choosePageWidth(); break;
+                        case 2:
+                            choose(R.string.theme, names(Theme.NAMES), Theme.index(this), i -> {
+                                if (i == Theme.index(this)) return;
+                                prefs.edit().putInt("theme", i).commit();
+                                restart();
+                            });
+                            break;
+                        case 3: chooseLanguage(); break;
+                        case 4: chooseEngine(lock); break;
+                        case 5: showPasswords(); break;
+                        case 6: prefs.edit().putBoolean("offerPasswords", !offer).apply(); break;
+                        case 7:
+                            prefs.edit().putBoolean("bookmarksBar", !bar).apply();
+                            drawBookmarkBar();
+                            break;
+                        default:
+                            ui.confirm(getString(R.string.clear_data_confirm), () ->
+                                    runtime.getStorageController()
+                                            .clearData(StorageController.ClearFlags.ALL)
+                                            .accept(v -> toast(R.string.cleared)));
+                    }
+                })
+                .setNegativeButton(R.string.close, null));
+    }
+
+    private void choosePageWidth() {
+        String[] labels = new String[WIDTHS.length];
+        int checked = 0;
+        for (int i = 0; i < WIDTHS.length; i++) {
+            labels[i] = WIDTHS[i] + " px";
+            if (WIDTHS[i] == prefs.getInt("width", DEFAULT_WIDTH)) checked = i;
+        }
+        int before = checked;
+        choose(R.string.page_width, labels, checked, i -> {
+            if (i == before) return;
+            prefs.edit().putInt("width", WIDTHS[i]).commit();
+            restart();
+        });
+    }
+
+    private void chooseLanguage() {
+        String[] labels = {getString(R.string.language_system), "Bahasa Indonesia", "English"};
+        String language = prefs.getString("language", "");
+        int checked = language.equals("id") ? 1 : language.equals("en") ? 2 : 0;
+        choose(R.string.language, labels, checked, i -> {
+            if (i == checked) return;
+            prefs.edit().putString("language", LANGUAGES[i]).commit();
+            restart();
+        });
+    }
+
+    // ------------------------------------------------------------------ keyboard
 
     /** Pintasan seperti browser PC. */
     @Override
@@ -782,27 +1392,54 @@ public class MainActivity extends Activity {
     private Runnable shortcut(KeyEvent event) {
         int key = event.getKeyCode();
         if (key == KeyEvent.KEYCODE_F5) return () -> current.session.reload();
+        if (key == KeyEvent.KEYCODE_ESCAPE && findBar.getVisibility() == View.VISIBLE) {
+            return this::closeFind;
+        }
         if (event.isAltPressed() && !event.isCtrlPressed()) {
             if (key == KeyEvent.KEYCODE_DPAD_LEFT) return this::goBack;
             if (key == KeyEvent.KEYCODE_DPAD_RIGHT) return this::goForward;
         }
         // AltGr terbaca sebagai Ctrl+Alt di sebagian keyboard, jangan diambil.
         if (!event.isCtrlPressed() || event.isAltPressed()) return null;
-        if (key == KeyEvent.KEYCODE_T) return () -> newTab(HOME);
-        if (key == KeyEvent.KEYCODE_W) return () -> close(current);
-        if (key == KeyEvent.KEYCODE_L) return this::focusAddress;
-        if (key == KeyEvent.KEYCODE_R) return () -> current.session.reload();
-        if (key == KeyEvent.KEYCODE_TAB) {
-            int step = event.isShiftPressed() ? -1 : 1;
-            return () -> select(tabs.get(
-                    Math.floorMod(tabs.indexOf(current) + step, tabs.size())));
+        boolean shift = event.isShiftPressed();
+        switch (key) {
+            case KeyEvent.KEYCODE_T: return shift ? this::reopen : () -> newTab(HOME);
+            case KeyEvent.KEYCODE_P: return shift ? () -> newTab(HOME, true) : this::savePdf;
+            case KeyEvent.KEYCODE_W: return () -> close(current);
+            case KeyEvent.KEYCODE_L: return this::focusAddress;
+            case KeyEvent.KEYCODE_R: return () -> current.session.reload();
+            case KeyEvent.KEYCODE_F: return this::openFind;
+            case KeyEvent.KEYCODE_D: return this::toggleBookmark;
+            case KeyEvent.KEYCODE_H: return () -> showStore(R.string.history, history, false);
+            case KeyEvent.KEYCODE_J:
+                return () -> showStore(R.string.downloads, downloads.store, true);
+            case KeyEvent.KEYCODE_O:
+                return shift ? () -> showStore(R.string.bookmarks, bookmarks, false) : null;
+            case KeyEvent.KEYCODE_B:
+                return shift ? () -> {
+                    prefs.edit().putBoolean("bookmarksBar",
+                            !prefs.getBoolean("bookmarksBar", true)).apply();
+                    drawBookmarkBar();
+                } : null;
+            case KeyEvent.KEYCODE_EQUALS:
+            case KeyEvent.KEYCODE_PLUS:
+            case KeyEvent.KEYCODE_NUMPAD_ADD: return () -> changeTextSize(0.1f);
+            case KeyEvent.KEYCODE_MINUS:
+            case KeyEvent.KEYCODE_NUMPAD_SUBTRACT: return () -> changeTextSize(-0.1f);
+            case KeyEvent.KEYCODE_0: return () -> changeTextSize(0);
+            case KeyEvent.KEYCODE_TAB:
+                return () -> select(tabs.get(
+                        Math.floorMod(tabs.indexOf(current) + (shift ? -1 : 1), tabs.size())));
+            default: return null;
         }
-        return null;
     }
+
+    // ------------------------------------------------------------------ siklus aplikasi
 
     @Override
     public void onBackPressed() {
         if (fullScreen) current.session.exitFullScreen();
+        else if (findBar.getVisibility() == View.VISIBLE) closeFind();
         else if (current.back) current.session.goBack();
         else moveTaskToBack(true);
     }
@@ -824,35 +1461,45 @@ public class MainActivity extends Activity {
     }
 
     private void restoreTabs() {
-        String saved = getPreferences(MODE_PRIVATE).getString("tabs", "");
-        for (String url : saved.split("\n")) {
-            if (url.isEmpty()) continue;
-            Tab tab = createTab(url);
-            String host = Uri.parse(url).getHost();
-            if (host != null && !isHome(url)) tab.title = host;
+        SharedPreferences saved = getPreferences(MODE_PRIVATE);
+        for (String line : saved.getString("tabs", "").split("\n")) {
+            if (line.isEmpty()) continue;
+            boolean pinned = line.startsWith("*");
+            createTab(pinned ? line.substring(1) : line, false).pinned = pinned;
         }
         if (tabs.isEmpty()) return;
-        int index = getPreferences(MODE_PRIVATE).getInt("current", 0);
+        int index = saved.getInt("current", 0);
         select(tabs.get(Math.max(0, Math.min(index, tabs.size() - 1))));
+    }
+
+    private void saveTabs() {
+        StringBuilder lines = new StringBuilder();
+        int index = 0;
+        int count = 0;
+        for (Tab tab : tabs) {
+            // Tab privat tidak pernah disimpan.
+            if (tab.privateMode) continue;
+            if (tab == current) index = count;
+            if (tab.pinned) lines.append('*');
+            lines.append(tab.url).append('\n');
+            count++;
+        }
+        getPreferences(MODE_PRIVATE).edit()
+                .putString("tabs", lines.toString())
+                .putInt("current", index)
+                .commit();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         saveTabs();
-    }
-
-    private void saveTabs() {
-        StringBuilder urls = new StringBuilder();
-        for (Tab tab : tabs) urls.append(tab.url).append('\n');
-        getPreferences(MODE_PRIVATE).edit()
-                .putString("tabs", urls.toString())
-                .putInt("current", tabs.indexOf(current))
-                .apply();
+        history.save();
     }
 
     @Override
     protected void onDestroy() {
+        endSplit();
         view.releaseSession();
         for (Tab tab : tabs) tab.session.close();
         super.onDestroy();

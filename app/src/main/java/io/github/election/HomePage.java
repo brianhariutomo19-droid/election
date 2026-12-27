@@ -53,8 +53,7 @@ class HomePage extends ScrollView {
         }
     }
 
-    private static final int TEXT = 0xFFFBFBFE;
-    private static final int FIELD = 0xFF42414D;
+    private final Theme theme;
 
     private final Activity activity;
     private final Host host;
@@ -71,9 +70,10 @@ class HomePage extends ScrollView {
         this.activity = activity;
         this.host = host;
         this.icons = icons;
+        theme = Theme.current(activity);
         store = activity.getSharedPreferences("settings", Context.MODE_PRIVATE);
         load();
-        setBackgroundColor(0xFF2B2A33);
+        setBackgroundColor(theme.page);
         setFillViewport(true);
 
         content = new LinearLayout(activity);
@@ -84,7 +84,7 @@ class HomePage extends ScrollView {
 
         TextView title = new TextView(activity);
         title.setText("election");
-        title.setTextColor(TEXT);
+        title.setTextColor(theme.text);
         title.setTextSize(48.3f);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         title.setLetterSpacing(0.18f);
@@ -93,7 +93,7 @@ class HomePage extends ScrollView {
         LinearLayout box = new LinearLayout(activity);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(dp(14), 0, dp(14), 0);
-        box.setBackground(rounded(FIELD, 24));
+        box.setBackground(rounded(theme.card, 24));
         engineIcon = new ImageView(activity);
         engineIcon.setContentDescription("Ganti mesin pencari");
         engineIcon.setPadding(dp(3), dp(3), dp(3), dp(3));
@@ -103,8 +103,8 @@ class HomePage extends ScrollView {
         search.setBackground(null);
         search.setSingleLine(true);
         search.setTextSize(15);
-        search.setTextColor(TEXT);
-        search.setHintTextColor(0xFFA7A6B0);
+        search.setTextColor(theme.text);
+        search.setHintTextColor(theme.dim);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH
                 | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -130,7 +130,7 @@ class HomePage extends ScrollView {
     void refreshEngine() {
         Engine engine = host.engine();
         icons.into(engineIcon, engine.home, engine.label);
-        search.setHint("Cari dengan " + engine.label);
+        search.setHint(activity.getString(R.string.search_hint, engine.label));
     }
 
     /** Disusun ulang saat layar diputar. */
@@ -151,16 +151,18 @@ class HomePage extends ScrollView {
         tile.setClickable(true);
 
         ImageView icon = new ImageView(activity);
-        icon.setBackground(rounded(FIELD, 8));
+        icon.setBackground(rounded(theme.card, 8));
         icon.setPadding(dp(15), dp(15), dp(15), dp(15));
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        if (shortcut == null) icon.setImageResource(R.drawable.ic_plus);
-        else icons.into(icon, shortcut.url, shortcut.name);
+        if (shortcut == null) {
+            icon.setImageResource(R.drawable.ic_plus);
+            icon.setColorFilter(theme.text);
+        } else icons.into(icon, shortcut.url, shortcut.name);
         tile.addView(icon, new LinearLayout.LayoutParams(dp(60), dp(60)));
 
         TextView name = new TextView(activity);
-        name.setText(shortcut == null ? "Tambah" : shortcut.name);
-        name.setTextColor(TEXT);
+        name.setText(shortcut == null ? activity.getString(R.string.add) : shortcut.name);
+        name.setTextColor(theme.text);
         name.setTextSize(12);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
@@ -218,7 +220,8 @@ class HomePage extends ScrollView {
 
     private boolean menu(View anchor, Shortcut shortcut) {
         PopupMenu menu = new PopupMenu(activity, anchor);
-        String[] items = {"Buka di tab baru", "Ubah", "Hapus", "Geser ke kiri", "Geser ke kanan"};
+        int[] items = {R.string.open_new, R.string.edit, R.string.delete, R.string.move_left,
+                R.string.move_right};
         for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i, i, items[i]);
         menu.setOnMenuItemClickListener(item -> {
             int at = shortcuts.indexOf(shortcut);
@@ -245,21 +248,21 @@ class HomePage extends ScrollView {
         LinearLayout form = new LinearLayout(activity);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), 0);
-        EditText name = field("Nama", currentName, InputType.TYPE_CLASS_TEXT);
-        EditText url = field("Alamat, misalnya github.com", currentUrl,
+        EditText name = field(activity.getString(R.string.shortcut_name), currentName, InputType.TYPE_CLASS_TEXT);
+        EditText url = field(activity.getString(R.string.shortcut_url), currentUrl,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         form.addView(name);
         form.addView(url);
         AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle(shortcut == null ? "Tambah pintasan" : "Ubah pintasan")
+                .setTitle(shortcut == null ? R.string.shortcut_add : R.string.shortcut_edit)
                 .setView(form)
-                .setPositiveButton("Simpan", (d, w) -> {
+                .setPositiveButton(R.string.save, (d, w) -> {
                     String address = url.getText().toString().trim();
                     if (!address.contains("://")) address = "https://" + address;
                     Uri uri = Uri.parse(address);
                     if (uri.getHost() == null || uri.getHost().isEmpty()
                             || !uri.getScheme().matches("(?i)https?")) {
-                        Toast.makeText(activity, "Alamat tidak valid", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(activity, R.string.invalid_address, Toast.LENGTH_SHORT).show();
                         return;
                     }
                     String label = name.getText().toString().trim();
@@ -273,7 +276,7 @@ class HomePage extends ScrollView {
                     save();
                     draw();
                 })
-                .setNegativeButton("Batal", null)
+                .setNegativeButton(R.string.cancel, null)
                 .create();
         MainActivity.keyboardFlag(dialog.getWindow(), getResources().getConfiguration());
         dialog.show();

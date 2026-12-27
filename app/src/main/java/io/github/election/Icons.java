@@ -96,7 +96,7 @@ class Icons {
         Bitmap bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(0xFFE8EAED);
+        paint.setColor(0xFF8C8FA3);
         paint.setTextSize(46);
         paint.setTextAlign(Paint.Align.CENTER);
         String first = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase();
@@ -141,7 +141,7 @@ class Icons {
         return links;
     }
 
-    private static Bitmap image(String url) {
+    static Bitmap image(String url) {
         byte[] data = download(url, 1_000_000);
         if (data == null) return null;
         BitmapFactory.Options options = new BitmapFactory.Options();

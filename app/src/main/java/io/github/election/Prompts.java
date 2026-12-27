@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.widget.EditText;
 
 import org.mozilla.geckoview.AllowOrDeny;
+import org.mozilla.geckoview.Autocomplete;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoSession.PromptDelegate;
@@ -45,7 +46,7 @@ class Prompts implements PromptDelegate {
     @Override
     public GeckoResult<PromptResponse> onAlertPrompt(GeckoSession s, AlertPrompt p) {
         GeckoResult<PromptResponse> r = new GeckoResult<>();
-        show(dialog(p, r, p.title, p.message).setPositiveButton("OK", null));
+        show(dialog(p, r, p.title, p.message).setPositiveButton(R.string.ok, null));
         return r;
     }
 
@@ -53,9 +54,9 @@ class Prompts implements PromptDelegate {
     public GeckoResult<PromptResponse> onButtonPrompt(GeckoSession s, ButtonPrompt p) {
         GeckoResult<PromptResponse> r = new GeckoResult<>();
         show(dialog(p, r, p.title, p.message)
-                .setPositiveButton("OK",
+                .setPositiveButton(R.string.ok,
                         (d, w) -> r.complete(p.confirm(ButtonPrompt.Type.POSITIVE)))
-                .setNegativeButton("Batal",
+                .setNegativeButton(R.string.cancel,
                         (d, w) -> r.complete(p.confirm(ButtonPrompt.Type.NEGATIVE))));
         return r;
     }
@@ -66,9 +67,9 @@ class Prompts implements PromptDelegate {
         EditText input = new EditText(activity);
         input.setText(p.defaultValue);
         show(dialog(p, r, p.title, p.message).setView(input)
-                .setPositiveButton("OK",
+                .setPositiveButton(R.string.ok,
                         (d, w) -> r.complete(p.confirm(input.getText().toString())))
-                .setNegativeButton("Batal", null));
+                .setNegativeButton(R.string.cancel, null));
         return r;
     }
 
@@ -87,7 +88,7 @@ class Prompts implements PromptDelegate {
         AlertDialog.Builder b = dialog(p, r, p.title, null);
         if (p.type == ChoicePrompt.Type.MULTIPLE) {
             b.setMultiChoiceItems(labels, checked, (d, i, on) -> checked[i] = on)
-                    .setPositiveButton("OK", (d, w) -> {
+                    .setPositiveButton(R.string.ok, (d, w) -> {
                         List<ChoicePrompt.Choice> picked = new ArrayList<>();
                         for (int i = 0; i < checked.length; i++) {
                             if (checked[i]) picked.add(list.get(i));
@@ -106,6 +107,31 @@ class Prompts implements PromptDelegate {
             if (c.items != null) flatten(c.items, out);
             else if (!c.separator && !c.disabled) out.add(c);
         }
+    }
+
+    @Override
+    public GeckoResult<PromptResponse> onLoginSave(GeckoSession s,
+            AutocompleteRequest<Autocomplete.LoginSaveOption> p) {
+        boolean offer = activity.getSharedPreferences("settings", Activity.MODE_PRIVATE)
+                .getBoolean("offerPasswords", true);
+        if (!offer || p.options.length == 0) return GeckoResult.fromValue(p.dismiss());
+        GeckoResult<PromptResponse> r = new GeckoResult<>();
+        Autocomplete.LoginEntry login = p.options[0].value;
+        show(dialog(p, r, activity.getString(R.string.save_password, login.origin), login.username)
+                .setPositiveButton(R.string.save, (d, w) -> r.complete(p.confirm(p.options[0])))
+                .setNegativeButton(R.string.never, null));
+        return r;
+    }
+
+    @Override
+    public GeckoResult<PromptResponse> onLoginSelect(GeckoSession s,
+            AutocompleteRequest<Autocomplete.LoginSelectOption> p) {
+        GeckoResult<PromptResponse> r = new GeckoResult<>();
+        CharSequence[] names = new CharSequence[p.options.length];
+        for (int i = 0; i < names.length; i++) names[i] = p.options[i].value.username;
+        show(dialog(p, r, activity.getString(R.string.choose_login), null)
+                .setItems(names, (d, i) -> r.complete(p.confirm(p.options[i]))));
+        return r;
     }
 
     @Override
