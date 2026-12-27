@@ -3,6 +3,7 @@ package io.github.election;
 import android.app.Activity;
 import org.mozilla.geckoview.GeckoRuntimeSettings;
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.app.AlertDialog;
 import android.widget.TextView;
 import android.widget.ProgressBar;
@@ -113,6 +114,8 @@ public class MainActivity extends Activity {
      */
     private GeckoRuntime createRuntime() {
         GeckoRuntimeSettings.Builder settings = new GeckoRuntimeSettings.Builder();
+        // Halaman jangan membesar sendiri saat kolom isian diklik.
+        settings.inputAutoZoomEnabled(false);
         File config = new File(getFilesDir(), "geckoview-config.yaml");
         try (FileOutputStream out = new FileOutputStream(config)) {
             out.write(("prefs:\n  browser.viewport.desktopWidth: " + pageWidth() + "\n")
@@ -145,6 +148,34 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
+    private static final String[] DISPLAY_NAMES = {"Otomatis (ikut putaran HP)",
+            "Landscape kiri", "Landscape kanan", "Portrait", "Portrait terbalik"};
+    private static final int[] DISPLAY_MODES = {
+            ActivityInfo.SCREEN_ORIENTATION_FULL_USER,
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT};
+
+    private int displayMode() {
+        int mode = getSharedPreferences("settings", MODE_PRIVATE).getInt("display", 0);
+        return mode >= 0 && mode < DISPLAY_MODES.length ? mode : 0;
+    }
+
+    private void chooseDisplayMode() {
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Pengaturan: mode tampilan")
+                .setSingleChoiceItems(DISPLAY_NAMES, displayMode(), (d, i) -> {
+                    d.dismiss();
+                    getSharedPreferences("settings", MODE_PRIVATE).edit()
+                            .putInt("display", i).apply();
+                    setRequestedOrientation(DISPLAY_MODES[i]);
+                })
+                .create();
+        keyboardFlag(dialog.getWindow(), getResources().getConfiguration());
+        dialog.show();
+    }
+
     private void restart() {
         saveTabs();
         startActivity(Intent.makeRestartActivityTask(getComponentName()));
@@ -154,6 +185,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        setRequestedOrientation(DISPLAY_MODES[displayMode()]);
         if (runtime == null) runtime = createRuntime();
         prompts = new Prompts(this);
         icons = new Icons(getApplicationContext());
@@ -228,7 +260,7 @@ public class MainActivity extends Activity {
         address.setOnFocusChangeListener((v, focused) -> updateToolbar());
         address.setHintTextColor(DIM);
         address.setSelectAllOnFocus(true);
-        address.setImeOptions(EditorInfo.IME_ACTION_GO);
+        address.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         address.setInputType(EditorInfo.TYPE_CLASS_TEXT | EditorInfo.TYPE_TEXT_VARIATION_URI);
         address.setOnEditorActionListener((v, action, event) -> {
             if (event != null && event.getAction() != KeyEvent.ACTION_DOWN) return true;
@@ -342,7 +374,8 @@ public class MainActivity extends Activity {
         PopupMenu menu = new PopupMenu(this, anchor);
         String[] items = {"Tab baru\tCtrl+T", "Duplikat tab", "Tutup tab\tCtrl+W",
                 "Muat ulang\tCtrl+R", "Salin alamat", "Ukuran halaman\u2026",
-                "Tambahkan ke pintasan"};
+                "Tambahkan ke pintasan",
+                "Pengaturan\u2026"};
         for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i, i, items[i]);
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -355,6 +388,7 @@ public class MainActivity extends Activity {
                     if (isHome(current.url)) home.add("", "");
                     else home.add(current.title, current.url);
                     break;
+                case 7: chooseDisplayMode(); break;
                 default:
                     getSystemService(ClipboardManager.class)
                             .setPrimaryClip(ClipData.newPlainText("Alamat", shown(current.url)));
@@ -476,9 +510,12 @@ public class MainActivity extends Activity {
                 return true;
             });
             ImageView favicon = new ImageView(this);
-            favicon.setImageResource(isHome(tab.url) ? R.drawable.ic_logo : R.drawable.ic_globe);
-            favicon.setPadding(0, 0, dp(7), 0);
-            item.addView(favicon);
+            favicon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            if (isHome(tab.url)) favicon.setImageResource(R.drawable.ic_logo);
+            else icons.into(favicon, tab.url, R.drawable.ic_globe);
+            LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(16), dp(16));
+            iconSize.setMargins(0, 0, dp(7), 0);
+            item.addView(favicon, iconSize);
             tab.label = new TextView(this);
             tab.label.setText(tab.title);
             tab.label.setTextSize(12);

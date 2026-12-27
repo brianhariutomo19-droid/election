@@ -85,8 +85,8 @@ class HomePage extends ScrollView {
         TextView title = new TextView(activity);
         title.setText("election");
         title.setTextColor(TEXT);
-        title.setTextSize(46);
-        title.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
+        title.setTextSize(48.3f);
+        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         title.setLetterSpacing(0.18f);
         content.addView(title, wrap(0));
 
@@ -105,7 +105,8 @@ class HomePage extends ScrollView {
         search.setTextSize(15);
         search.setTextColor(TEXT);
         search.setHintTextColor(0xFFA7A6B0);
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH
+                | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setOnEditorActionListener((v, action, event) -> {
             if (event != null && event.getAction() != KeyEvent.ACTION_DOWN) return true;
@@ -288,6 +289,7 @@ class HomePage extends ScrollView {
         field.setText(value);
         field.setSingleLine(true);
         field.setInputType(type);
+        field.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         return field;
     }
 

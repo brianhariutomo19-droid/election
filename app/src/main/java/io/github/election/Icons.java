@@ -21,8 +21,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -40,6 +42,7 @@ class Icons {
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, Bitmap> memory = new HashMap<>();
+    private final Set<String> missing = new HashSet<>();
 
     Icons(Context context) {
         dir = new File(context.getFilesDir(), "icons");
@@ -48,6 +51,17 @@ class Icons {
 
     /** Huruf depan dipakai dulu, lalu diganti ikon asli begitu tersedia. */
     void into(ImageView view, String page, String name) {
+        view.setImageBitmap(letter(name));
+        load(view, page);
+    }
+
+    /** Sama, tetapi memakai gambar pengganti selama ikon belum ada. */
+    void into(ImageView view, String page, int placeholder) {
+        view.setImageResource(placeholder);
+        load(view, page);
+    }
+
+    private void load(ImageView view, String page) {
         String host = Uri.parse(page).getHost();
         if (host == null) host = page;
         String key = host.replaceAll("[^A-Za-z0-9.-]", "_");
@@ -57,7 +71,8 @@ class Icons {
             view.setImageBitmap(known);
             return;
         }
-        view.setImageBitmap(letter(name));
+        // Situs tanpa ikon tidak dicoba lagi sampai aplikasi dibuka ulang.
+        if (missing.contains(key)) return;
         pool.execute(() -> {
             File file = new File(dir, key + ".png");
             Bitmap icon = BitmapFactory.decodeFile(file.getPath());
@@ -66,8 +81,11 @@ class Icons {
                 if (icon != null) save(icon, file);
             }
             Bitmap found = icon;
-            if (found == null) return;
             main.post(() -> {
+                if (found == null) {
+                    missing.add(key);
+                    return;
+                }
                 memory.put(key, found);
                 if (key.equals(view.getTag())) view.setImageBitmap(found);
             });
