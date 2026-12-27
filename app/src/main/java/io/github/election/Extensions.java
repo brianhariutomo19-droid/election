@@ -326,6 +326,7 @@ class Extensions implements WebExtensionController.PromptDelegate {
         line.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button install = new Button(ui.activity);
+        install.setAllCaps(false);
         boolean have = false;
         for (WebExtension e : installed) have |= e.id.equals(addon.optString("guid"));
         install.setText(have ? R.string.installed : R.string.install);
