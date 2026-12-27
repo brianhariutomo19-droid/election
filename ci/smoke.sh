@@ -6,34 +6,45 @@ mkdir -p shots
 
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 
-# Ketuk elemen berdasarkan teks atau deskripsinya.
-tap_text() {
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
-  adb shell cat /sdcard/ui.xml > /tmp/ui.xml
-  at=$(python3 - "$1" <<'PY'
+# Cari elemen berdasarkan teks atau deskripsinya, cetak titik tengahnya.
+find_text() {
+  adb shell rm -f /sdcard/ui.xml
+  for _ in 1 2 3; do
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+    adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null && [ -s /tmp/ui.xml ] && break
+    sleep 2
+  done
+  python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
-for n in ET.parse('/tmp/ui.xml').iter('node'):
+try:
+    nodes = list(ET.parse('/tmp/ui.xml').iter('node'))
+except ET.ParseError:
+    nodes = []
+for n in nodes:
     if sys.argv[1] in (n.get('text'), n.get('content-desc')) or sys.argv[1] in n.get('text', ''):
         x1, y1, x2, y2 = map(int, re.findall(r'\d+', n.get('bounds')))
         print((x1 + x2) // 2, (y1 + y2) // 2)
         break
 PY
-)
+}
+
+tap_text() {
+  at=$(find_text "$1")
   if [ -z "$at" ]; then echo "tidak ketemu: $1" | tee -a shots/catatan.txt; return 1; fi
   adb shell input tap $at
 }
 
-# Layar 720x1612 mendatar, kerapatan sama dengan HP sasaran.
-adb shell wm size 720x1612
+# Layar mendatar 1612x720 (diatur lewat -skin), kerapatan sama dengan HP sasaran.
 adb shell wm density 233
 adb shell settings put system accelerometer_rotation 0
-adb shell settings put system user_rotation 1
+adb shell settings put system user_rotation 0
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb install "$apk" || exit 1
 adb logcat -c
 
 adb shell am start -W -n $pkg/.MainActivity
 sleep 45
+adb shell wm size | tee -a shots/catatan.txt
 shot 1-tab-baru
 tap_text "Menu" && sleep 4 && shot 2-menu
 adb shell input keyevent KEYCODE_BACK
@@ -41,15 +52,23 @@ sleep 2
 adb shell am start -n $pkg/.MainActivity -a android.intent.action.VIEW -d https://example.com
 sleep 25
 shot 3-halaman
-adb shell input swipe 800 450 800 450 1500
-sleep 4
-shot 4-tekan-lama
-adb shell input keyevent KEYCODE_BACK
-sleep 2
-tap_text "Extensions" && sleep 3 && tap_text "Android extension store" && sleep 15 && shot 5-toko-ekstensi
+link=$(find_text "Learn more")
+if [ -n "$link" ]; then
+  adb shell input swipe $link $link 1500
+  sleep 4
+  shot 4-klik-kanan
+  adb shell input tap 8 700
+  sleep 2
+else
+  echo "tidak ketemu: Learn more" >> shots/catatan.txt
+fi
+tap_text "Extensions" && sleep 4 && tap_text "Android extension store" && sleep 20 && shot 5-toko-ekstensi
 tap_text "Close"
 sleep 2
 tap_text "Menu" && sleep 3 && tap_text "Settings" && sleep 3 && shot 6-pengaturan
+tap_text "Close"
+sleep 2
+tap_text "Menu" && sleep 3 && tap_text "Split view" && sleep 20 && shot 7-terbelah
 
 adb logcat -d > /tmp/logcat.txt
 grep -E "AndroidRuntime|FATAL|Fatal signal|io\.github\.election" /tmp/logcat.txt | tail -200 > shots/log.txt
