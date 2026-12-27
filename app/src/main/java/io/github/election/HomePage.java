@@ -93,16 +93,18 @@ class HomePage extends ScrollView {
         LinearLayout box = new LinearLayout(activity);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(dp(14), 0, dp(14), 0);
-        box.setBackground(rounded(theme.card, 24));
+        GradientDrawable field = rounded(theme.card, 21);
+        field.setStroke(dp(1), 0xFF8F89C8);
+        box.setBackground(field);
         engineIcon = new ImageView(activity);
         engineIcon.setContentDescription("Ganti mesin pencari");
         engineIcon.setPadding(dp(3), dp(3), dp(3), dp(3));
         engineIcon.setOnClickListener(host::chooseEngine);
-        box.addView(engineIcon, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        box.addView(engineIcon, new LinearLayout.LayoutParams(dp(24), dp(24)));
         search = new EditText(activity);
         search.setBackground(null);
         search.setSingleLine(true);
-        search.setTextSize(15);
+        search.setTextSize(13);
         search.setTextColor(theme.text);
         search.setHintTextColor(theme.dim);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH
@@ -115,9 +117,9 @@ class HomePage extends ScrollView {
             host.open(input);
             return true;
         });
-        box.addView(search, new LinearLayout.LayoutParams(0, dp(48), 1));
-        int width = Math.min(dp(690), getResources().getDisplayMetrics().widthPixels - dp(48));
-        LinearLayout.LayoutParams boxSize = new LinearLayout.LayoutParams(width, dp(48));
+        box.addView(search, new LinearLayout.LayoutParams(0, dp(42), 1));
+        int width = Math.min(dp(711), getResources().getDisplayMetrics().widthPixels - dp(48));
+        LinearLayout.LayoutParams boxSize = new LinearLayout.LayoutParams(width, dp(42));
         boxSize.topMargin = dp(24);
         content.addView(box, boxSize);
 
@@ -136,7 +138,7 @@ class HomePage extends ScrollView {
     /** Disusun ulang saat layar diputar. */
     void draw() {
         grid.removeAllViews();
-        int fit = Math.max(3, (getResources().getDisplayMetrics().widthPixels - dp(32)) / dp(86));
+        int fit = Math.max(3, (getResources().getDisplayMetrics().widthPixels - dp(32)) / dp(72));
         grid.setColumnCount(Math.min(Math.min(8, fit), shortcuts.size() + 1));
         for (Shortcut shortcut : shortcuts) grid.addView(tile(shortcut));
         grid.addView(tile(null));
@@ -147,28 +149,28 @@ class HomePage extends ScrollView {
         LinearLayout tile = new LinearLayout(activity);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
-        tile.setPadding(dp(6), dp(6), dp(6), dp(6));
+        tile.setPadding(dp(3), dp(4), dp(3), dp(4));
         tile.setClickable(true);
 
         ImageView icon = new ImageView(activity);
         icon.setBackground(rounded(theme.card, 8));
-        icon.setPadding(dp(15), dp(15), dp(15), dp(15));
+        icon.setPadding(dp(13), dp(13), dp(13), dp(13));
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         if (shortcut == null) {
             icon.setImageResource(R.drawable.ic_plus);
             icon.setColorFilter(theme.text);
         } else icons.into(icon, shortcut.url, shortcut.name);
-        tile.addView(icon, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
 
         TextView name = new TextView(activity);
         name.setText(shortcut == null ? activity.getString(R.string.add) : shortcut.name);
         name.setTextColor(theme.text);
-        name.setTextSize(12);
+        name.setTextSize(11.5f);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, dp(6), 0, 0);
-        tile.addView(name, new LinearLayout.LayoutParams(dp(74),
+        tile.addView(name, new LinearLayout.LayoutParams(dp(66),
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         tile.setOnHoverListener((v, event) -> {

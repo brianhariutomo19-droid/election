@@ -25,6 +25,11 @@ jobs:
         with:
           path: ~/election-key
           key: election-signing-v1
+      - name: Tentukan versi
+        run: |
+          n=0
+          while gh release view "election-v2.$n" >/dev/null 2>&1; do n=$((n+1)); done
+          echo "ELECTION_VERSION=2.$n" >> "$GITHUB_ENV"
       - name: Build
         run: |
           export ELECTION_KEYSTORE="$HOME/election-key/election.keystore"
@@ -33,16 +38,41 @@ jobs:
             keytool -genkeypair -keystore "$ELECTION_KEYSTORE" -storetype pkcs12 -alias androiddebugkey -storepass android -keypass android -dname CN=Election -keyalg RSA -keysize 2048 -validity 10000
           fi
           gradle --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk election.apk
+          gradle --no-daemon assembleDebug -Pabi=x86_64
+          cp app/build/outputs/apk/debug/app-debug.apk emulator.apk
+      - name: Aktifkan KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Uji di emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          arch: x86_64
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash ci/smoke.sh emulator.apk
+      - name: Kirim screenshot
+        if: always() && github.ref != 'refs/heads/main'
+        run: |
+          [ -d shots ] || exit 0
+          cd shots
+          git init -q -b uji-layar
+          git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Screenshot uji"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" uji-layar
       # Branch selain main hanya menghasilkan APK uji, tanpa release.
       - name: Simpan APK uji
         if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
-          name: election-v2.0-uji
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: election-uji
+          path: election.apk
       - name: Rilis APK
         if: github.ref == 'refs/heads/main'
         run: |
-          VERSI="election-v2.0"
-          cp app/build/outputs/apk/debug/app-debug.apk "$VERSI.apk"
-          gh release create "$VERSI" "$VERSI.apk" --latest --title "$VERSI" --notes "Election 2.0" --target "${{ github.sha }}"
+          VERSI="election-v$ELECTION_VERSION"
+          cp election.apk "$VERSI.apk"
+          gh release create "$VERSI" "$VERSI.apk" --latest --title "$VERSI" --notes-file ci/catatan-rilis.md --target "${{ github.sha }}"

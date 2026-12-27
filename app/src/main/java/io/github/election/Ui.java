@@ -3,17 +3,17 @@ package io.github.election;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ListPopupWindow;
+import android.widget.PopupWindow;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -88,6 +88,9 @@ class Ui {
         final Runnable action;
         String iconPage;
         boolean checked;
+        boolean separator;
+        /** Baris khusus, misalnya deretan tombol. */
+        View custom;
 
         Item(String label, String hint, Runnable action) {
             this.label = label;
@@ -98,6 +101,9 @@ class Ui {
 
     static class Menu {
         final List<Item> items = new ArrayList<>();
+        /** Tutup menu yang sedang tampil. */
+        Runnable dismiss = () -> {
+        };
 
         Item add(String label, Runnable action) {
             return add(label, "", action);
@@ -108,64 +114,84 @@ class Ui {
             items.add(item);
             return item;
         }
+
+        void separator() {
+            add("", null).separator = true;
+        }
+
+        void custom(View view) {
+            add("", null).custom = view;
+        }
     }
 
     /** Menu gaya PC: ikon di kiri, pintasan atau centang di kanan. */
     void popup(View anchor, Menu menu, Icons icons) {
-        ListPopupWindow popup = new ListPopupWindow(activity);
-        popup.setAnchorView(anchor);
-        popup.setModal(true);
-        popup.setWidth(dp(270));
-        popup.setBackgroundDrawable(new ColorDrawable(theme.card));
-        popup.setAdapter(new BaseAdapter() {
-            @Override
-            public int getCount() {
-                return menu.items.size();
+        LinearLayout list = new LinearLayout(activity);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(4), dp(4), dp(4), dp(4));
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(list);
+        GradientDrawable background = rounded(theme.card, 8);
+        background.setStroke(dp(1), theme.light ? 0x22000000 : 0x33FFFFFF);
+        PopupWindow popup = new PopupWindow(scroll, dp(270),
+                ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        popup.setBackgroundDrawable(background);
+        popup.setElevation(dp(8));
+        popup.setOutsideTouchable(true);
+        menu.dismiss = popup::dismiss;
+        for (Item item : menu.items) {
+            if (item.separator) {
+                View line = new View(activity);
+                line.setBackgroundColor(theme.light ? 0x1F000000 : 0x2AFFFFFF);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+                p.setMargins(dp(8), dp(3), dp(8), dp(3));
+                list.addView(line, p);
+            } else if (item.custom != null) {
+                list.addView(item.custom);
+            } else {
+                list.addView(row(popup, item, icons));
             }
+        }
+        list.measure(View.MeasureSpec.makeMeasureSpec(dp(270), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.UNSPECIFIED);
+        int limit = activity.getWindow().getDecorView().getHeight() - dp(8);
+        popup.setHeight(Math.min(list.getMeasuredHeight(), limit));
+        popup.showAsDropDown(anchor);
+    }
 
-            @Override
-            public Object getItem(int position) {
-                return menu.items.get(position);
-            }
-
-            @Override
-            public long getItemId(int position) {
-                return position;
-            }
-
-            @Override
-            public View getView(int position, View reused, ViewGroup parent) {
-                Item item = menu.items.get(position);
-                LinearLayout row = new LinearLayout(activity);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(14), 0, dp(14), 0);
-                row.setMinimumHeight(dp(36));
-                if (item.iconPage != null) {
-                    ImageView icon = new ImageView(activity);
-                    icons.into(icon, item.iconPage, item.label);
-                    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(18), dp(18));
-                    p.setMarginEnd(dp(10));
-                    row.addView(icon, p);
-                }
-                TextView label = new TextView(activity);
-                label.setText(item.label);
-                label.setTextSize(13);
-                label.setTextColor(theme.text);
-                label.setSingleLine(true);
-                row.addView(label, new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                TextView hint = new TextView(activity);
-                hint.setText(item.checked ? "\u2713" : item.hint);
-                hint.setTextSize(item.checked ? 15 : 11);
-                hint.setTextColor(item.checked ? theme.accent : theme.dim);
-                row.addView(hint);
-                return row;
-            }
-        });
-        popup.setOnItemClickListener((parent, view, position, id) -> {
+    private View row(PopupWindow popup, Item item, Icons icons) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), 0, dp(10), 0);
+        row.setMinimumHeight(dp(26));
+        row.setBackground(hover(Color.TRANSPARENT, 4));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> {
             popup.dismiss();
-            menu.items.get(position).action.run();
+            item.action.run();
         });
-        popup.show();
+        if (item.iconPage != null) {
+            ImageView icon = new ImageView(activity);
+            icons.into(icon, item.iconPage, item.label);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(16), dp(16));
+            p.setMarginEnd(dp(10));
+            row.addView(icon, p);
+        }
+        TextView label = new TextView(activity);
+        label.setText(item.label);
+        label.setTextSize(12);
+        label.setTextColor(theme.text);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(label, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView hint = new TextView(activity);
+        hint.setText(item.checked ? "\u2713" : item.hint);
+        hint.setTextSize(item.checked ? 14 : 10);
+        hint.setTextColor(item.checked ? theme.accent : theme.dim);
+        row.addView(hint);
+        return row;
     }
 }

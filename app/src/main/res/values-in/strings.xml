@@ -114,4 +114,13 @@
     <string name="move_left">Geser ke kiri</string>
     <string name="move_right">Geser ke kanan</string>
     <string name="web_search">Telusuri web</string>
+    <string name="recent">Baru saja ditutup</string>
+    <string name="minimize">Perkecil</string>
+    <string name="maximize">Layar penuh / jendela</string>
+    <string name="quit">Keluar</string>
+    <string name="close_window">Tutup Election</string>
+    <string name="import_bookmarks">Impor bookmark…</string>
+    <string name="imported">%1$s bookmark diimpor</string>
+    <string name="import_failed">Tidak ada bookmark di file itu</string>
+    <string name="text_size">Ukuran teks</string>
 </resources>

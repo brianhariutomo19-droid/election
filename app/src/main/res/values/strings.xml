@@ -114,4 +114,13 @@
     <string name="move_left">Move left</string>
     <string name="move_right">Move right</string>
     <string name="web_search">Search the web</string>
+    <string name="recent">Recently closed</string>
+    <string name="minimize">Minimize</string>
+    <string name="maximize">Toggle full screen</string>
+    <string name="quit">Quit</string>
+    <string name="close_window">Close Election</string>
+    <string name="import_bookmarks">Import bookmarks…</string>
+    <string name="imported">%1$s bookmarks imported</string>
+    <string name="import_failed">No bookmarks found in that file</string>
+    <string name="text_size">Text size</string>
 </resources>
