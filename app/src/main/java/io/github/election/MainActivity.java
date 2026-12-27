@@ -1,6 +1,18 @@
 package io.github.election;
 
 import android.app.Activity;
+import android.widget.TextView;
+import android.widget.ProgressBar;
+import android.widget.PopupMenu;
+import android.widget.ImageView;
+import android.widget.ImageButton;
+import android.view.MotionEvent;
+import android.view.Gravity;
+import android.graphics.drawable.StateListDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -15,7 +27,6 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -35,6 +46,10 @@ import java.util.List;
 public class MainActivity extends Activity {
     private static final String HOME = "https://www.google.com/";
     private static GeckoRuntime runtime;
+    private static final int STRIP = 0xFF202124;
+    private static final int TOOLBAR = 0xFF35363A;
+    private static final int TEXT = 0xFFE8EAED;
+    private static final int DIM = 0xFF9AA0A6;
 
     private static class Tab {
         GeckoSession session;
@@ -42,6 +57,10 @@ public class MainActivity extends Activity {
         String title = "Tab baru";
         boolean back;
         boolean forward;
+        boolean loading;
+        boolean secure;
+        int progress;
+        TextView label;
     }
 
     private final List<Tab> tabs = new ArrayList<>();
@@ -50,6 +69,11 @@ public class MainActivity extends Activity {
     private LinearLayout tabBar;
     private LinearLayout chrome;
     private EditText address;
+    private ImageButton backButton;
+    private ImageButton forwardButton;
+    private ImageButton reloadButton;
+    private ImageView lock;
+    private ProgressBar progress;
     private Prompts prompts;
     private boolean fullScreen;
 
@@ -68,26 +92,46 @@ public class MainActivity extends Activity {
     private void buildLayout() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#06231F"));
+        root.setBackgroundColor(STRIP);
 
         chrome = new LinearLayout(this);
         chrome.setOrientation(LinearLayout.VERTICAL);
 
+        // Deretan tab, menempel di tepi atas seperti browser PC.
         HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
         tabBar = new LinearLayout(this);
+        tabBar.setGravity(Gravity.BOTTOM);
+        tabBar.setPadding(dp(6), dp(4), dp(6), 0);
         scroll.addView(tabBar);
         chrome.addView(scroll);
 
         LinearLayout bar = new LinearLayout(this);
-        bar.addView(button("\u2190", v -> goBack()));
-        bar.addView(button("\u2192", v -> goForward()));
-        bar.addView(button("\u21BB", v -> current.session.reload()));
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(TOOLBAR);
+        bar.setPadding(dp(4), dp(3), dp(4), dp(3));
+        backButton = iconButton(R.drawable.ic_back, "Kembali", v -> goBack());
+        forwardButton = iconButton(R.drawable.ic_forward, "Maju", v -> goForward());
+        reloadButton = iconButton(R.drawable.ic_reload, "Muat ulang", v -> reloadOrStop());
+        for (ImageButton b : new ImageButton[] {backButton, forwardButton, reloadButton}) {
+            bar.addView(b, new LinearLayout.LayoutParams(dp(32), dp(30)));
+        }
+
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setBackground(rounded(STRIP, 15, 15));
+        pill.setPadding(dp(12), 0, dp(12), 0);
+        lock = new ImageView(this);
+        lock.setImageResource(R.drawable.ic_lock);
+        pill.addView(lock);
         address = new EditText(this);
+        address.setBackground(null);
+        address.setPadding(dp(8), 0, 0, 0);
         address.setSingleLine(true);
-        address.setTextSize(14);
-        address.setTextColor(Color.WHITE);
-        address.setHint("Cari atau ketik alamat");
-        address.setHintTextColor(Color.GRAY);
+        address.setTextSize(13);
+        address.setTextColor(TEXT);
+        address.setHint("Telusuri Google atau ketik URL");
+        address.setHintTextColor(DIM);
         address.setSelectAllOnFocus(true);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
         address.setInputType(EditorInfo.TYPE_CLASS_TEXT | EditorInfo.TYPE_TEXT_VARIATION_URI);
@@ -96,8 +140,20 @@ public class MainActivity extends Activity {
             load(address.getText().toString());
             return true;
         });
-        bar.addView(address, new LinearLayout.LayoutParams(0, dp(40), 1));
+        pill.addView(address, new LinearLayout.LayoutParams(0, dp(30), 1));
+        LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(0, dp(30), 1);
+        pillParams.setMargins(dp(6), 0, dp(6), 0);
+        bar.addView(pill, pillParams);
+        bar.addView(iconButton(R.drawable.ic_menu, "Menu", this::showMenu),
+                new LinearLayout.LayoutParams(dp(32), dp(30)));
         chrome.addView(bar);
+
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setProgressTintList(ColorStateList.valueOf(0xFF8AB4F8));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(TOOLBAR));
+        progress.setBackgroundColor(TOOLBAR);
+        chrome.addView(progress, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
 
         view = new GeckoView(this);
         root.addView(chrome);
@@ -105,6 +161,98 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
         root.getViewTreeObserver().addOnGlobalLayoutListener(() -> avoidKeyboard(root));
+    }
+
+    private GradientDrawable rounded(int color, int top, int bottom) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        float t = dp(top);
+        float b = dp(bottom);
+        d.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
+        return d;
+    }
+
+    /** Latar yang menyala saat disorot mouse atau ditekan. */
+    private StateListDrawable hover(int normal, int active, int top, int bottom) {
+        StateListDrawable d = new StateListDrawable();
+        d.addState(new int[] {android.R.attr.state_pressed}, rounded(active, top, bottom));
+        d.addState(new int[] {android.R.attr.state_hovered}, rounded(active, top, bottom));
+        d.addState(new int[0], rounded(normal, top, bottom));
+        return d;
+    }
+
+    private ImageButton iconButton(int icon, String name, View.OnClickListener click) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(icon);
+        b.setScaleType(ImageView.ScaleType.CENTER);
+        b.setPadding(0, 0, 0, 0);
+        b.setBackground(hover(Color.TRANSPARENT, 0x22FFFFFF, 6, 6));
+        b.setContentDescription(name);
+        b.setTooltipText(name);
+        b.setFocusable(false);
+        b.setOnClickListener(click);
+        return b;
+    }
+
+    private void showMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        String[] items = {"Tab baru\tCtrl+T", "Duplikat tab", "Tutup tab\tCtrl+W",
+                "Muat ulang\tCtrl+R", "Salin alamat"};
+        for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i, i, items[i]);
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 0: newTab(HOME); break;
+                case 1: newTab(current.url); break;
+                case 2: close(current); break;
+                case 3: current.session.reload(); break;
+                default:
+                    getSystemService(ClipboardManager.class)
+                            .setPrimaryClip(ClipData.newPlainText("Alamat", current.url));
+            }
+            return true;
+        });
+        menu.show();
+    }
+
+    /** Klik kanan pada tab. */
+    private void showTabMenu(View anchor, Tab tab) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(0, 0, 0, "Muat ulang");
+        menu.getMenu().add(0, 1, 1, "Duplikat");
+        menu.getMenu().add(0, 2, 2, "Tutup");
+        menu.getMenu().add(0, 3, 3, "Tutup tab lain");
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 0: select(tab); tab.session.reload(); break;
+                case 1: newTab(tab.url); break;
+                case 2: close(tab); break;
+                default:
+                    select(tab);
+                    for (Tab other : new ArrayList<>(tabs)) {
+                        if (other != tab) close(other);
+                    }
+            }
+            return true;
+        });
+        menu.show();
+    }
+
+    private void reloadOrStop() {
+        if (current.loading) current.session.stop();
+        else current.session.reload();
+    }
+
+    /** Samakan tombol, gembok, dan garis muat dengan tab yang aktif. */
+    private void updateToolbar() {
+        if (current == null) return;
+        backButton.setEnabled(current.back);
+        backButton.setAlpha(current.back ? 1f : 0.35f);
+        forwardButton.setEnabled(current.forward);
+        forwardButton.setAlpha(current.forward ? 1f : 0.35f);
+        reloadButton.setImageResource(current.loading ? R.drawable.ic_close : R.drawable.ic_reload);
+        lock.setVisibility(current.secure ? View.VISIBLE : View.GONE);
+        progress.setProgress(current.progress);
+        progress.setAlpha(current.loading ? 1f : 0f);
     }
 
     /** Pada layar penuh, ruang untuk keyboard layar harus diberikan sendiri. */
@@ -122,35 +270,56 @@ public class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private Button button(String label, View.OnClickListener click) {
-        Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextColor(Color.parseColor("#5EEAD4"));
-        b.setMinWidth(dp(40));
-        b.setMinimumWidth(dp(40));
-        b.setMinHeight(dp(32));
-        b.setMinimumHeight(dp(32));
-        b.setFocusable(false);
-        b.setOnClickListener(click);
-        return b;
-    }
-
+    /** Lebar tab menyusut saat tab bertambah, seperti di PC. */
     private void drawTabs() {
         tabBar.removeAllViews();
+        int available = getResources().getDisplayMetrics().widthPixels - dp(52);
+        int width = Math.max(dp(110), Math.min(dp(220), available / Math.max(1, tabs.size())));
+        View active = null;
         for (Tab tab : tabs) {
-            Button b = button(tab.title, v -> select(tab));
-            b.setSingleLine(true);
-            b.setEllipsize(TextUtils.TruncateAt.END);
-            b.setMaxWidth(dp(160));
-            if (tab == current) b.setBackgroundColor(Color.parseColor("#134E45"));
-            tabBar.addView(b, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
-            tabBar.addView(button("\u00D7", v -> close(tab)),
-                    new LinearLayout.LayoutParams(dp(32), dp(36)));
+            LinearLayout item = new LinearLayout(this);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(12), 0, dp(6), 0);
+            item.setBackground(tab == current ? rounded(TOOLBAR, 9, 0)
+                    : hover(STRIP, 0xFF2D2E31, 9, 0));
+            item.setClickable(true);
+            item.setOnClickListener(v -> select(tab));
+            item.setOnLongClickListener(v -> {
+                showTabMenu(v, tab);
+                return true;
+            });
+            item.setOnContextClickListener(v -> {
+                showTabMenu(v, tab);
+                return true;
+            });
+            // Klik tengah menutup tab.
+            item.setOnGenericMotionListener((v, event) -> {
+                if (event.getActionMasked() != MotionEvent.ACTION_BUTTON_PRESS
+                        || event.getActionButton() != MotionEvent.BUTTON_TERTIARY) return false;
+                v.post(() -> close(tab));
+                return true;
+            });
+            tab.label = new TextView(this);
+            tab.label.setText(tab.title);
+            tab.label.setTextSize(12);
+            tab.label.setTextColor(tab == current ? TEXT : DIM);
+            tab.label.setSingleLine(true);
+            tab.label.setEllipsize(TextUtils.TruncateAt.END);
+            item.addView(tab.label, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            item.addView(iconButton(R.drawable.ic_close, "Tutup tab", v -> close(tab)),
+                    new LinearLayout.LayoutParams(dp(20), dp(20)));
+            tabBar.addView(item, new LinearLayout.LayoutParams(width, dp(30)));
+            if (tab == current) active = item;
         }
-        tabBar.addView(button("+", v -> newTab(HOME)),
-                new LinearLayout.LayoutParams(dp(40), dp(36)));
+        LinearLayout.LayoutParams plus = new LinearLayout.LayoutParams(dp(28), dp(26));
+        plus.setMargins(dp(4), 0, 0, dp(2));
+        tabBar.addView(iconButton(R.drawable.ic_plus, "Tab baru", v -> newTab(HOME)), plus);
+        if (active != null) {
+            View shown = active;
+            shown.post(() -> shown.requestRectangleOnScreen(
+                    new Rect(0, 0, shown.getWidth(), shown.getHeight())));
+        }
     }
 
     /** Membuat tab tanpa membuka sesinya. */
@@ -190,6 +359,7 @@ public class MainActivity extends Activity {
         }
         address.setText(tab.url);
         drawTabs();
+        updateToolbar();
     }
 
     private void show(Tab tab) {
@@ -214,6 +384,32 @@ public class MainActivity extends Activity {
 
     private void attach(Tab tab) {
         tab.session.setPromptDelegate(prompts);
+        tab.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
+            @Override
+            public void onPageStart(GeckoSession s, String url) {
+                tab.loading = true;
+                tab.progress = 5;
+                if (tab == current) updateToolbar();
+            }
+
+            @Override
+            public void onProgressChange(GeckoSession s, int value) {
+                tab.progress = value;
+                if (tab == current) updateToolbar();
+            }
+
+            @Override
+            public void onPageStop(GeckoSession s, boolean success) {
+                tab.loading = false;
+                if (tab == current) updateToolbar();
+            }
+
+            @Override
+            public void onSecurityChange(GeckoSession s, SecurityInformation info) {
+                tab.secure = info.isSecure;
+                if (tab == current) updateToolbar();
+            }
+        });
         tab.session.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
             @Override
             public void onLocationChange(GeckoSession s, String url,
@@ -227,11 +423,13 @@ public class MainActivity extends Activity {
             @Override
             public void onCanGoBack(GeckoSession s, boolean can) {
                 tab.back = can;
+                if (tab == current) updateToolbar();
             }
 
             @Override
             public void onCanGoForward(GeckoSession s, boolean can) {
                 tab.forward = can;
+                if (tab == current) updateToolbar();
             }
 
             /** Link tetap di Election. Perintah membuka aplikasi lain ditolak. */
@@ -255,7 +453,7 @@ public class MainActivity extends Activity {
             @Override
             public void onTitleChange(GeckoSession s, String title) {
                 tab.title = title == null || title.isEmpty() ? "Tab" : title;
-                if (tabs.contains(tab)) drawTabs();
+                if (tab.label != null) tab.label.setText(tab.title);
             }
 
             @Override
@@ -444,6 +642,7 @@ public class MainActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
+        tabBar.post(this::drawTabs);
         useHardwareKeyboard(config);
     }
 
