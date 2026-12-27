@@ -535,8 +535,9 @@ public class MainActivity extends Activity {
         tab.label.setEllipsize(TextUtils.TruncateAt.END);
         item.addView(tab.label, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        item.addView(ui.button(R.drawable.ic_close, R.string.close_tab, v -> close(tab)),
-                new LinearLayout.LayoutParams(dp(20), dp(20)));
+        ImageButton shut = ui.button(R.drawable.ic_close, R.string.close_tab, v -> close(tab));
+        if (tab.privateMode && tab != current) shut.setColorFilter(Color.WHITE);
+        item.addView(shut, new LinearLayout.LayoutParams(dp(20), dp(20)));
         return item;
     }
 
@@ -833,6 +834,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onFullScreen(GeckoSession s, boolean full) {
+                // Layar penuh hanya untuk panel utama.
+                if (tab == side) {
+                    if (full) s.exitFullScreen();
+                    return;
+                }
                 fullScreen = full;
                 chrome.setVisibility(full ? View.GONE : View.VISIBLE);
                 sidePane.setVisibility(!full && side != null ? View.VISIBLE : View.GONE);
@@ -1261,9 +1267,13 @@ public class MainActivity extends Activity {
         // Jangkar tak terlihat di posisi klik.
         View anchor = new View(this);
         FrameLayout parent = (FrameLayout) view.getParent();
+        int[] origin = new int[2];
+        parent.getLocationOnScreen(origin);
+        int left = x - origin[0];
+        // Klik di panel kanan berada di luar panel utama.
         FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(1, 1);
-        at.leftMargin = Math.max(0, Math.min(x, view.getWidth() - 1));
-        at.topMargin = Math.max(0, Math.min(y, view.getHeight() - 1));
+        at.leftMargin = Math.max(0, Math.min(left, parent.getWidth() - 1));
+        at.topMargin = Math.max(0, Math.min(y - origin[1], parent.getHeight() - 1));
         parent.addView(anchor, at);
         anchor.post(() -> ui.popup(anchor, m, icons));
         anchor.postDelayed(() -> parent.removeView(anchor), 60_000);
