@@ -58,6 +58,8 @@ class Icons {
     /** Sama, tetapi memakai gambar pengganti selama ikon belum ada. */
     void into(ImageView view, String page, int placeholder) {
         view.setImageResource(placeholder);
+        // Gambar pengganti diwarnai sesuai tema; ikon asli situs dibiarkan apa adanya.
+        view.setColorFilter(Theme.current(view.getContext()).dim);
         load(view, page);
     }
 
@@ -68,6 +70,7 @@ class Icons {
         view.setTag(key);
         Bitmap known = memory.get(key);
         if (known != null) {
+            view.clearColorFilter();
             view.setImageBitmap(known);
             return;
         }
@@ -87,7 +90,8 @@ class Icons {
                     return;
                 }
                 memory.put(key, found);
-                if (key.equals(view.getTag())) view.setImageBitmap(found);
+                if (key.equals(view.getTag())) view.clearColorFilter();
+            view.setImageBitmap(found);
             });
         });
     }

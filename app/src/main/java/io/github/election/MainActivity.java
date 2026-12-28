@@ -928,6 +928,8 @@ public class MainActivity extends Activity {
         int onHome = isHome(current.url) && !fullScreen ? View.VISIBLE : View.GONE;
         home.setVisibility(onHome);
         customizeButton.setVisibility(onHome);
+        customizeButton.setColorFilter(
+                Wallpaper.selected(this).isEmpty() ? theme.text : Color.WHITE);
         progress.setProgress(current.progress);
         progress.setAlpha(current.loading ? 1f : 0f);
     }
@@ -1530,6 +1532,7 @@ public class MainActivity extends Activity {
             @Override
             public void wallpaperChanged() {
                 home.applyWallpaper();
+                updateToolbar();
             }
 
             @Override
@@ -1564,6 +1567,7 @@ public class MainActivity extends Activity {
                 }
                 Wallpaper.select(this, Wallpaper.CUSTOM);
                 home.applyWallpaper();
+                updateToolbar();
                 if (customize != null && customize.showing()) customize.draw();
             });
         }).start();
