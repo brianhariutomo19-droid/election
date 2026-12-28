@@ -1682,7 +1682,9 @@ public class MainActivity extends Activity {
     private void restoreTabs() {
         SharedPreferences saved = getPreferences(MODE_PRIVATE);
         for (String line : saved.getString("tabs", "").split("\n")) {
-            if (line.isEmpty()) continue;
+            // Android menambahkan spasi pada teks tersimpan yang berakhir baris baru.
+            line = line.trim();
+            if (line.isEmpty() || line.equals("*")) continue;
             boolean pinned = line.startsWith("*");
             createTab(pinned ? line.substring(1) : line, false).pinned = pinned;
         }
@@ -1699,8 +1701,9 @@ public class MainActivity extends Activity {
             // Tab privat tidak pernah disimpan.
             if (tab.privateMode) continue;
             if (tab == current) index = count;
+            if (count > 0) lines.append('\n');
             if (tab.pinned) lines.append('*');
-            lines.append(tab.url).append('\n');
+            lines.append(tab.url);
             count++;
         }
         getPreferences(MODE_PRIVATE).edit()
