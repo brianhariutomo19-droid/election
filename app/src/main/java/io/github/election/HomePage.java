@@ -7,8 +7,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -21,6 +19,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -37,7 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Halaman tab baru: tulisan election, kotak pencarian, dan pintasan. */
-class HomePage extends ScrollView {
+class HomePage extends FrameLayout {
     interface Host {
         void open(String input);
         void openInNewTab(String url);
@@ -67,6 +66,10 @@ class HomePage extends ScrollView {
     private final EditText search;
     private final GridLayout grid;
     private final TextView title;
+    private final Backdrop backdrop;
+    /** Kotak dengan latar Glass, digambar ulang saat latar atau posisinya berubah. */
+    private final List<View> glass = new ArrayList<>();
+    private final LinearLayout box;
     private boolean wallpaper;
 
     HomePage(Activity activity, Host host, Icons icons) {
@@ -77,29 +80,35 @@ class HomePage extends ScrollView {
         theme = Theme.current(activity);
         store = activity.getSharedPreferences("settings", Context.MODE_PRIVATE);
         load();
-        setBackgroundColor(theme.page);
-        setFillViewport(true);
+        backdrop = new Backdrop(activity, this::redrawGlass);
+        addView(backdrop, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setFillViewport(true);
+        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> redrawGlass());
+        addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
         content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER);
         content.setPadding(dp(16), dp(20), dp(16), dp(20));
-        addView(content);
+        scroll.addView(content);
+        content.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> post(this::redrawGlass));
 
         title = new TextView(activity);
         title.setText("election");
         title.setTextColor(theme.text);
-        title.setTextSize(48.3f);
+        title.setTextSize(50.7f);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         title.setLetterSpacing(0.18f);
         content.addView(title, wrap(0));
 
-        LinearLayout box = new LinearLayout(activity);
+        box = new LinearLayout(activity);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(dp(14), 0, dp(14), 0);
-        GradientDrawable field = rounded(theme.card, 21);
-        field.setStroke(dp(1), 0xFF8F89C8);
-        box.setBackground(field);
+        box.setBackground(new Glass(box, backdrop, theme, 21, 0xFF8F89C8));
         engineIcon = new ImageView(activity);
         engineIcon.setContentDescription("Ganti mesin pencari");
         engineIcon.setPadding(dp(3), dp(3), dp(3), dp(3));
@@ -135,12 +144,19 @@ class HomePage extends ScrollView {
 
     /** Di atas wallpaper, tulisan dibuat putih berbayang supaya tetap terbaca. */
     void applyWallpaper() {
-        Drawable background = Wallpaper.current(activity);
-        wallpaper = background != null;
-        if (wallpaper) setBackground(background);
-        else setBackgroundColor(theme.page);
+        backdrop.apply();
+        wallpaper = backdrop.hasWallpaper();
         legible(title);
+        // Di kotak yang sangat tembus pandang, isinya juga harus kontras dengan wallpaper.
+        boolean onPicture = wallpaper && Wallpaper.clear(activity) >= 40;
+        search.setTextColor(onPicture ? Color.WHITE : theme.text);
+        search.setHintTextColor(onPicture ? 0xCCFFFFFF : theme.dim);
         draw();
+        redrawGlass();
+    }
+
+    private void redrawGlass() {
+        for (View view : glass) view.invalidate();
     }
 
     private void legible(TextView label) {
@@ -157,6 +173,8 @@ class HomePage extends ScrollView {
     /** Disusun ulang saat layar diputar. */
     void draw() {
         grid.removeAllViews();
+        glass.clear();
+        glass.add(box);
         int fit = Math.max(3, (getResources().getDisplayMetrics().widthPixels - dp(32)) / dp(72));
         grid.setColumnCount(Math.min(Math.min(8, fit), shortcuts.size() + 1));
         for (Shortcut shortcut : shortcuts) grid.addView(tile(shortcut));
@@ -172,12 +190,14 @@ class HomePage extends ScrollView {
         tile.setClickable(true);
 
         ImageView icon = new ImageView(activity);
-        icon.setBackground(rounded(theme.card, 8));
+        icon.setBackground(new Glass(icon, backdrop, theme, 8, 0));
+        glass.add(icon);
         icon.setPadding(dp(13), dp(13), dp(13), dp(13));
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         if (shortcut == null) {
             icon.setImageResource(R.drawable.ic_plus);
-            icon.setColorFilter(theme.text);
+            icon.setColorFilter(wallpaper && Wallpaper.clear(activity) >= 40
+                    ? Color.WHITE : theme.text);
         } else icons.into(icon, shortcut.url, shortcut.name);
         tile.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
 
@@ -358,13 +378,6 @@ class HomePage extends ScrollView {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         p.topMargin = top * 2;
         return p;
-    }
-
-    private GradientDrawable rounded(int color, int radius) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(dp(radius));
-        return d;
     }
 
     private int dp(int value) {

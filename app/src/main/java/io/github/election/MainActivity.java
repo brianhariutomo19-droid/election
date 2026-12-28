@@ -146,6 +146,7 @@ public class MainActivity extends Activity {
     private GeckoView view;
     private HomePage home;
     private ImageButton customizeButton;
+    private View toolbar;
     private Customize customize;
     private static final int PICK_WALLPAPER = 3;
 
@@ -186,6 +187,14 @@ public class MainActivity extends Activity {
         int saved = prefs.getInt("engine", 0);
         engine = Engine.values()[saved >= 0 && saved < Engine.values().length ? saved : 0];
         buildLayout();
+        // Semua panel muncul di kanan, tepat di bawah toolbar.
+        Ui.panelTop = () -> {
+            if (!toolbar.isShown()) return 0;
+            int[] at = new int[2];
+            toolbar.getLocationOnScreen(at);
+            return at[1] + toolbar.getHeight();
+        };
+        Ui.screenHeight = () -> getWindow().getDecorView().getHeight();
         // Sembunyikan bar Android sejak awal, juga bila panel langsung terbuka setelah mulai ulang.
         applyWindow();
         extensions = new Extensions(ui, runtime, new Extensions.Tabs() {
@@ -420,6 +429,7 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(dp(30), dp(28)));
         bar.addView(ui.button(R.drawable.ic_menu, R.string.menu, this::showMenu),
                 new LinearLayout.LayoutParams(dp(30), dp(28)));
+        toolbar = bar;
         return bar;
     }
 
@@ -1489,7 +1499,7 @@ public class MainActivity extends Activity {
         String[] items = names(ids);
         items[6] += ": " + getString(offer ? R.string.on : R.string.off);
         items[7] += ": " + getString(bar ? R.string.on : R.string.off);
-        ui.show(new AlertDialog.Builder(this).setTitle(R.string.settings)
+        ui.showWide(new AlertDialog.Builder(this).setTitle(R.string.settings)
                 .setItems(items, (d, which) -> {
                     switch (which) {
                         case 0:
@@ -1536,36 +1546,50 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void pickPhoto() {
+            public void pickMedia() {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
                 try {
                     startActivityForResult(intent, PICK_WALLPAPER);
                 } catch (ActivityNotFoundException e) {
                     toast(R.string.open_failed);
                 }
             }
+
+            @Override
+            public void crop() {
+                float aspect = view.getHeight() > 0
+                        ? (float) view.getWidth() / view.getHeight() : 2.5f;
+                Crop.show(ui, Wallpaper.selected(MainActivity.this), aspect, this::wallpaperChanged);
+            }
         });
         customize.show();
     }
 
-    private void setWallpaper(Uri photo) {
+    private void setWallpaper(Uri media) {
         Context app = getApplicationContext();
+        String type = getContentResolver().getType(media);
+        boolean video = type != null && type.startsWith("video/");
+        if (video) toast(R.string.wallpaper_copying);
         new Thread(() -> {
-            boolean saved;
+            int failure = 0;
             try {
-                Wallpaper.save(app, photo);
-                saved = true;
+                if (video) Wallpaper.saveVideo(app, media);
+                else Wallpaper.savePhoto(app, media);
+            } catch (Wallpaper.TooBig e) {
+                failure = R.string.wallpaper_too_big;
             } catch (IOException | RuntimeException | OutOfMemoryError e) {
-                saved = false;
+                failure = R.string.wallpaper_failed;
             }
-            boolean ok = saved;
+            int failed = failure;
             runOnUiThread(() -> {
-                if (!ok) {
-                    toast(R.string.wallpaper_failed);
+                if (isDestroyed()) return;
+                if (failed != 0) {
+                    toast(failed);
                     return;
                 }
-                Wallpaper.select(this, Wallpaper.CUSTOM);
+                Wallpaper.select(this, video ? Wallpaper.VIDEO : Wallpaper.PHOTO);
                 home.applyWallpaper();
                 updateToolbar();
                 if (customize != null && customize.showing()) customize.draw();
@@ -1725,6 +1749,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        Ui.panelTop = () -> 0;
+        Ui.screenHeight = () -> 0;
         view.releaseSession();
         for (Tab tab : tabs) tab.session.close();
         super.onDestroy();

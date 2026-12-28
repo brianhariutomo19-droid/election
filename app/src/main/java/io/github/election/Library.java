@@ -38,6 +38,8 @@ class Library {
         LinearLayout content = new LinearLayout(ui.activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0);
+        // Daftar mengisi seluruh sisa tinggi panel.
+        content.setMinimumHeight(10000);
         EditText search = new EditText(ui.activity);
         search.setHint(R.string.search);
         search.setSingleLine(true);
@@ -47,14 +49,14 @@ class Library {
         list.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(list);
         content.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(320)));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         AlertDialog.Builder builder = new AlertDialog.Builder(ui.activity).setTitle(title)
                 .setView(content).setPositiveButton(R.string.close, null);
         if (clearAll != null) {
             builder.setNeutralButton(R.string.clear_all,
                     (d, w) -> ui.confirm(ui.text(R.string.confirm_clear), clearAll));
         }
-        AlertDialog dialog = ui.show(builder);
+        AlertDialog dialog = ui.showWide(builder);
         Runnable[] fill = new Runnable[1];
         fill[0] = () -> {
             list.removeAllViews();

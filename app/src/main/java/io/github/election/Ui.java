@@ -8,10 +8,12 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -21,9 +23,13 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntSupplier;
 
 /** Potongan tampilan yang dipakai bersama. */
 class Ui {
+    /** Lebar menu dan panel kecil. */
+    static final int PANEL = 297;
+
     final Activity activity;
     final Theme theme;
 
@@ -71,6 +77,10 @@ class Ui {
         return b;
     }
 
+    /** Tinggi strip tab dan toolbar, serta tinggi layar aplikasi. Diisi oleh layar utama. */
+    static IntSupplier panelTop = () -> 0;
+    static IntSupplier screenHeight = () -> 0;
+
     /** Tampilkan dialog tanpa memanggil keyboard layar bila keyboard fisik terpasang. */
     AlertDialog show(AlertDialog.Builder builder) {
         AlertDialog dialog = builder.create();
@@ -80,20 +90,42 @@ class Ui {
         return dialog;
     }
 
-    /** Sudut, warna, dan lebar dialog mengikuti tema, seperti panel di browser PC. */
+    /** Panel untuk daftar panjang (riwayat, pengaturan, toko): lebar dan setinggi layar. */
+    AlertDialog showWide(AlertDialog.Builder builder) {
+        AlertDialog dialog = show(builder);
+        Window window = dialog.getWindow();
+        DisplayMetrics screen = activity.getResources().getDisplayMetrics();
+        int width = Math.min(screen.widthPixels, Math.max(dp(520), screen.widthPixels / 2));
+        int height = screenHeight.getAsInt() - panelTop.getAsInt();
+        window.setLayout(width, height > dp(200) ? height : ViewGroup.LayoutParams.MATCH_PARENT);
+        return dialog;
+    }
+
+    /** Panel kecil di kanan bawah toolbar, seperti menu garis tiga. */
     static void style(AlertDialog dialog) {
         Context context = dialog.getContext();
+        float density = context.getResources().getDisplayMetrics().density;
+        dock(dialog.getWindow(), context, Math.round(PANEL * density));
+    }
+
+    static void dock(Window window, Context context, int width) {
         Theme theme = Theme.current(context);
         float density = context.getResources().getDisplayMetrics().density;
-        int margin = Math.round(12 * density);
         GradientDrawable background = new GradientDrawable();
         background.setColor(theme.card);
         background.setCornerRadius(8 * density);
         background.setStroke(Math.round(density), theme.light ? 0x22000000 : 0x33FFFFFF);
-        Window window = dialog.getWindow();
-        window.setBackgroundDrawable(new InsetDrawable(background, margin));
-        window.setLayout(Math.min(Math.round(520 * density),
-                context.getResources().getDisplayMetrics().widthPixels),
+        int side = Math.round(3 * density);
+        window.setBackgroundDrawable(new InsetDrawable(background, side, 0, side, side));
+        // Tanpa peredupan supaya halaman di kiri tetap terlihat, sama seperti menu.
+        window.setDimAmount(0f);
+        window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+        window.setGravity(Gravity.TOP | Gravity.END);
+        WindowManager.LayoutParams place = window.getAttributes();
+        place.x = 0;
+        place.y = panelTop.getAsInt();
+        window.setAttributes(place);
+        window.setLayout(Math.min(width, context.getResources().getDisplayMetrics().widthPixels),
                 ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
@@ -154,7 +186,7 @@ class Ui {
         scroll.addView(list);
         GradientDrawable background = rounded(theme.card, 8);
         background.setStroke(dp(1), theme.light ? 0x22000000 : 0x33FFFFFF);
-        PopupWindow popup = new PopupWindow(scroll, dp(270),
+        PopupWindow popup = new PopupWindow(scroll, dp(PANEL),
                 ViewGroup.LayoutParams.WRAP_CONTENT, true);
         popup.setBackgroundDrawable(background);
         popup.setElevation(dp(8));
@@ -174,7 +206,7 @@ class Ui {
                 list.addView(row(popup, item, icons));
             }
         }
-        list.measure(View.MeasureSpec.makeMeasureSpec(dp(270), View.MeasureSpec.EXACTLY),
+        list.measure(View.MeasureSpec.makeMeasureSpec(dp(PANEL), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.UNSPECIFIED);
         int limit = activity.getWindow().getDecorView().getHeight() - dp(8);
         popup.setHeight(Math.min(list.getMeasuredHeight(), limit));

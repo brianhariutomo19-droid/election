@@ -126,7 +126,17 @@
     <string name="wallpaper_purple">Purple</string>
     <string name="wallpaper_night">Night</string>
     <string name="wallpaper_photo">Photo</string>
-    <string name="wallpaper_pick">Add photo</string>
+    <string name="wallpaper_pick">Add</string>
     <string name="wallpaper_dim">Darken wallpaper</string>
-    <string name="wallpaper_failed">That picture could not be used</string>
+    <string name="wallpaper_failed">That file could not be used</string>
+    <string name="wallpaper_video">Video</string>
+    <string name="crop">Adjust crop</string>
+    <string name="crop_hint">Drag to move. Pinch or use the mouse wheel to zoom.</string>
+    <string name="crop_zoom">Zoom</string>
+    <string name="reset">Reset</string>
+    <string name="tiles">Search box and shortcuts</string>
+    <string name="tile_clear">Transparency</string>
+    <string name="tile_blur">Blur</string>
+    <string name="wallpaper_copying">Copying video\u2026</string>
+    <string name="wallpaper_too_big">Video is too large (200 MB at most)</string>
 </resources>

@@ -126,7 +126,17 @@
     <string name="wallpaper_purple">Ungu</string>
     <string name="wallpaper_night">Malam</string>
     <string name="wallpaper_photo">Foto</string>
-    <string name="wallpaper_pick">Pilih foto</string>
+    <string name="wallpaper_pick">Tambah</string>
     <string name="wallpaper_dim">Gelapkan wallpaper</string>
-    <string name="wallpaper_failed">Gambar itu tidak bisa dipakai</string>
+    <string name="wallpaper_failed">File itu tidak bisa dipakai</string>
+    <string name="wallpaper_video">Video</string>
+    <string name="crop">Atur potongan</string>
+    <string name="crop_hint">Geser untuk memindahkan. Cubit atau roda mouse untuk memperbesar.</string>
+    <string name="crop_zoom">Perbesar</string>
+    <string name="reset">Reset</string>
+    <string name="tiles">Kolom pencarian dan pintasan</string>
+    <string name="tile_clear">Transparansi</string>
+    <string name="tile_blur">Blur</string>
+    <string name="wallpaper_copying">Menyalin video\u2026</string>
+    <string name="wallpaper_too_big">Video terlalu besar (maksimal 200 MB)</string>
 </resources>

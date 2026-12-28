@@ -123,7 +123,7 @@ class Extensions implements WebExtensionController.PromptDelegate {
         view.setSession(session);
         Dialog dialog = new Dialog(ui.activity);
         dialog.setTitle(extension.metaData.name);
-        dialog.setContentView(view, new ViewGroup.LayoutParams(ui.dp(380), ui.dp(380)));
+        dialog.setContentView(view, new ViewGroup.LayoutParams(ui.dp(418), ui.dp(380)));
         session.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override
             public void onCloseRequest(GeckoSession s) {
@@ -136,6 +136,7 @@ class Extensions implements WebExtensionController.PromptDelegate {
         });
         MainActivity.keyboardFlag(dialog.getWindow(), ui.activity.getResources().getConfiguration());
         dialog.show();
+        Ui.dock(dialog.getWindow(), ui.activity, ui.dp(424));
         return GeckoResult.fromValue(session);
     }
 
@@ -237,9 +238,10 @@ class Extensions implements WebExtensionController.PromptDelegate {
         LinearLayout list = new LinearLayout(ui.activity);
         list.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(list);
+        content.setMinimumHeight(10000);
         content.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(340)));
-        ui.show(new AlertDialog.Builder(ui.activity).setTitle(R.string.store).setView(content)
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        ui.showWide(new AlertDialog.Builder(ui.activity).setTitle(R.string.store).setView(content)
                 .setPositiveButton(R.string.close, null));
         search.setOnEditorActionListener((v, action, event) -> {
             if (event == null || event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
