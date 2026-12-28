@@ -90,8 +90,11 @@ class Icons {
                     return;
                 }
                 memory.put(key, found);
-                if (key.equals(view.getTag())) view.clearColorFilter();
-            view.setImageBitmap(found);
+                // Tampilan yang sudah dipakai untuk situs lain tidak ditimpa.
+                if (key.equals(view.getTag())) {
+                    view.clearColorFilter();
+                    view.setImageBitmap(found);
+                }
             });
         });
     }
