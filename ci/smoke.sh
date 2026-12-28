@@ -106,7 +106,18 @@ tap_text "New tab" && sleep 4 && shot 8-wallpaper
 tap_text "Theme & wallpaper" && sleep 4 && tap_text "Add photo" && sleep 6 && shot 9-pilih-foto
 adb shell input keyevent KEYCODE_BACK
 sleep 3
+tabs() {
+  echo "tab $1:" >> shots/catatan.txt
+  adb shell run-as $pkg cat shared_prefs/MainActivity.xml >> shots/catatan.txt
+}
+tabs "sebelum ganti tema"
 tap_text "Light" && sleep 30 && shot 10-tema-terang
+tap_text "Close" && sleep 3 && shot 11-setelah-ganti-tema
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+tabs "setelah ganti tema"
+adb shell am start -n $pkg/.MainActivity
+sleep 5
 
 adb logcat -d > /tmp/logcat.txt
 grep -E "AndroidRuntime|FATAL|Fatal signal|io\.github\.election" /tmp/logcat.txt | tail -200 > shots/log.txt

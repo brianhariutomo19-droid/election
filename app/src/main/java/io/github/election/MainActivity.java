@@ -186,6 +186,8 @@ public class MainActivity extends Activity {
         int saved = prefs.getInt("engine", 0);
         engine = Engine.values()[saved >= 0 && saved < Engine.values().length ? saved : 0];
         buildLayout();
+        // Sembunyikan bar Android sejak awal, juga bila panel langsung terbuka setelah mulai ulang.
+        applyWindow();
         extensions = new Extensions(ui, runtime, new Extensions.Tabs() {
             @Override
             public GeckoSession tabForExtension(String url) {
