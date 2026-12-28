@@ -5,7 +5,9 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.text.InputType;
@@ -64,6 +66,8 @@ class HomePage extends ScrollView {
     private final ImageView engineIcon;
     private final EditText search;
     private final GridLayout grid;
+    private final TextView title;
+    private boolean wallpaper;
 
     HomePage(Activity activity, Host host, Icons icons) {
         super(activity);
@@ -82,7 +86,7 @@ class HomePage extends ScrollView {
         content.setPadding(dp(16), dp(20), dp(16), dp(20));
         addView(content);
 
-        TextView title = new TextView(activity);
+        title = new TextView(activity);
         title.setText("election");
         title.setTextColor(theme.text);
         title.setTextSize(48.3f);
@@ -126,7 +130,22 @@ class HomePage extends ScrollView {
         grid = new GridLayout(activity);
         content.addView(grid, wrap(24));
         refreshEngine();
+        applyWallpaper();
+    }
+
+    /** Di atas wallpaper, tulisan dibuat putih berbayang supaya tetap terbaca. */
+    void applyWallpaper() {
+        Drawable background = Wallpaper.current(activity);
+        wallpaper = background != null;
+        if (wallpaper) setBackground(background);
+        else setBackgroundColor(theme.page);
+        legible(title);
         draw();
+    }
+
+    private void legible(TextView label) {
+        label.setTextColor(wallpaper ? Color.WHITE : theme.text);
+        label.setShadowLayer(wallpaper ? dp(3) : 0, 0, wallpaper ? dp(1) : 0, 0xB0000000);
     }
 
     void refreshEngine() {
@@ -164,7 +183,7 @@ class HomePage extends ScrollView {
 
         TextView name = new TextView(activity);
         name.setText(shortcut == null ? activity.getString(R.string.add) : shortcut.name);
-        name.setTextColor(theme.text);
+        legible(name);
         name.setTextSize(11.5f);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);

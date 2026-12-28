@@ -38,7 +38,11 @@ class Theme {
     }
 
     static Theme current(Context context) {
-        String key = KEYS[index(context)];
+        return of(context, index(context));
+    }
+
+    static Theme of(Context context, int index) {
+        String key = KEYS[index];
         if (key.equals("system")) {
             int night = context.getResources().getConfiguration().uiMode
                     & Configuration.UI_MODE_NIGHT_MASK;

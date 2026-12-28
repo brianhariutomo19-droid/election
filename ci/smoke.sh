@@ -100,7 +100,13 @@ sleep 2
 tap_text "Menu" && sleep 3 && tap_text "Settings" && sleep 3 && shot 6-pengaturan
 tap_text "Close"
 sleep 2
-tap_text "Menu" && sleep 3 && tap_text "Split view" && sleep 20 && shot 7-terbelah
+tap_text "Menu" && sleep 3 && tap_text "Theme & wallpaper" && sleep 4 && shot 7-tema
+tap_text "Sunset" && sleep 3 && tap_text "Close" && sleep 2
+tap_text "New tab" && sleep 4 && shot 8-wallpaper
+tap_text "Theme & wallpaper" && sleep 4 && tap_text "Add photo" && sleep 6 && shot 9-pilih-foto
+adb shell input keyevent KEYCODE_BACK
+sleep 3
+tap_text "Light" && sleep 30 && shot 10-tema-terang
 
 adb logcat -d > /tmp/logcat.txt
 grep -E "AndroidRuntime|FATAL|Fatal signal|io\.github\.election" /tmp/logcat.txt | tail -200 > shots/log.txt

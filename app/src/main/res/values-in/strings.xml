@@ -4,8 +4,6 @@
     <string name="new_private">Tab privat baru</string>
     <string name="private_tab">Tab privat</string>
     <string name="reopen">Buka lagi tab yang ditutup</string>
-    <string name="split">Layar terbelah</string>
-    <string name="split_end">Tutup layar terbelah</string>
     <string name="bookmarks">Bookmark</string>
     <string name="history">Riwayat</string>
     <string name="downloads">Unduhan</string>
@@ -30,7 +28,6 @@
     <string name="menu">Menu</string>
     <string name="open_new">Buka di tab baru</string>
     <string name="open_private">Buka di tab privat</string>
-    <string name="open_split">Buka di layar terbelah</string>
     <string name="copy_link">Salin tautan</string>
     <string name="save_link">Unduh tautan</string>
     <string name="open_media">Buka media</string>
@@ -115,12 +112,21 @@
     <string name="move_right">Geser ke kanan</string>
     <string name="web_search">Telusuri web</string>
     <string name="recent">Baru saja ditutup</string>
-    <string name="minimize">Perkecil</string>
-    <string name="maximize">Layar penuh / jendela</string>
     <string name="quit">Keluar</string>
-    <string name="close_window">Tutup Election</string>
     <string name="import_bookmarks">Impor bookmark…</string>
     <string name="imported">%1$s bookmark diimpor</string>
     <string name="import_failed">Tidak ada bookmark di file itu</string>
     <string name="text_size">Ukuran teks</string>
+    <string name="customize">Tema &amp; wallpaper</string>
+    <string name="wallpaper">Wallpaper</string>
+    <string name="wallpaper_none">Polos</string>
+    <string name="wallpaper_sunset">Senja</string>
+    <string name="wallpaper_ocean">Laut</string>
+    <string name="wallpaper_forest">Hutan</string>
+    <string name="wallpaper_purple">Ungu</string>
+    <string name="wallpaper_night">Malam</string>
+    <string name="wallpaper_photo">Foto</string>
+    <string name="wallpaper_pick">Pilih foto</string>
+    <string name="wallpaper_dim">Gelapkan wallpaper</string>
+    <string name="wallpaper_failed">Gambar itu tidak bisa dipakai</string>
 </resources>

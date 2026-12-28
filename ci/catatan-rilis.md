@@ -1,10 +1,7 @@
-## Election v2.0
+## Election v2.1
 
-- Tampilan seperti browser PC: tombol jendela, menu, klik kanan, baris bookmark
-- Tab: sematkan, seret, buka lagi, tab privat, layar terbelah
-- Unduhan, cari di halaman, simpan PDF, bookmark (bisa impor), riwayat, kata sandi terenkripsi
-- Ekstensi Firefox untuk Android, penerjemah, bahasa Indonesia dan Inggris, lima tema
-- Semua dialog bergaya panel PC
-- Teruji di emulator layar mendatar 1612x720
+- Baru: panel **Tema & wallpaper** (menu ☰, atau ikon kuas di kanan bawah halaman tab baru). Lima tema, wallpaper bawaan atau foto sendiri, dan pengatur gelap
+- Dihapus: layar terbelah, sekaligus memperbaiki panel kanan yang hitam
+- Dihapus: tombol perkecil, jendela, dan tutup di pojok kanan atas (Keluar tetap ada di menu ☰ atau Ctrl+Q)
 
 Hanya untuk HP 64-bit (arm64).

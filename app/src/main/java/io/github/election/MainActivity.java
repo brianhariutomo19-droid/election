@@ -1,5 +1,6 @@
 package io.github.election;
 
+import android.content.ActivityNotFoundException;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -106,8 +107,6 @@ public class MainActivity extends Activity {
     private final List<Tab> tabs = new ArrayList<>();
     private final List<String> closed = new ArrayList<>();
     private Tab current;
-    /** Tab di panel kanan saat layar terbelah. */
-    private Tab side;
 
     private SharedPreferences prefs;
     private Theme theme;
@@ -121,8 +120,6 @@ public class MainActivity extends Activity {
     private Store bookmarks;
     private Store history;
     private boolean fullScreen;
-    /** Mode jendela: bar Android ditampilkan, seperti tombol pulihkan di PC. */
-    private boolean windowed;
     private float textSize;
     private static final int PICK_BOOKMARKS = 2;
 
@@ -147,9 +144,10 @@ public class MainActivity extends Activity {
     private View rightSpace;
     private ProgressBar progress;
     private GeckoView view;
-    private GeckoView sideView;
-    private LinearLayout sidePane;
     private HomePage home;
+    private ImageButton customizeButton;
+    private Customize customize;
+    private static final int PICK_WALLPAPER = 3;
 
     // ------------------------------------------------------------------ awal
 
@@ -203,6 +201,10 @@ public class MainActivity extends Activity {
         openIntent(getIntent());
         if (tabs.isEmpty()) newTab(HOME);
         useHardwareKeyboard(getResources().getConfiguration());
+        if (prefs.getBoolean("reopenCustomize", false)) {
+            prefs.edit().remove("reopenCustomize").apply();
+            view.post(this::showCustomize);
+        }
     }
 
     private GeckoRuntime createRuntime() {
@@ -268,16 +270,8 @@ public class MainActivity extends Activity {
         strip.addView(scroll, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         LinearLayout.LayoutParams list = new LinearLayout.LayoutParams(dp(31), dp(28));
-        list.setMarginEnd(dp(34));
+        list.setMarginEnd(dp(3));
         strip.addView(ui.button(R.drawable.ic_chevron, R.string.tab_list, this::showTabList), list);
-        LinearLayout.LayoutParams control = new LinearLayout.LayoutParams(dp(31), dp(28));
-        strip.addView(ui.button(R.drawable.ic_chevron, R.string.minimize,
-                v -> moveTaskToBack(true)), control);
-        strip.addView(ui.button(R.drawable.ic_restore, R.string.maximize,
-                v -> toggleWindowed()), control);
-        LinearLayout.LayoutParams last = new LinearLayout.LayoutParams(dp(31), dp(28));
-        last.setMarginEnd(dp(3));
-        strip.addView(ui.button(R.drawable.ic_close, R.string.close_window, v -> quit()), last);
         chrome.addView(strip);
 
         chrome.addView(buildToolbar());
@@ -301,7 +295,6 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
         root.addView(chrome);
 
-        LinearLayout panes = new LinearLayout(this);
         FrameLayout main = new FrameLayout(this);
         view = new GeckoView(this);
         main.addView(view);
@@ -328,21 +321,12 @@ public class MainActivity extends Activity {
         }, icons);
         home.setVisibility(View.GONE);
         main.addView(home);
-        panes.addView(main, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1));
-
-        sidePane = new LinearLayout(this);
-        sidePane.setOrientation(LinearLayout.VERTICAL);
-        sidePane.setVisibility(View.GONE);
-        sidePane.setPadding(dp(2), 0, 0, 0);
-        sidePane.addView(ui.button(R.drawable.ic_close, R.string.split_end, v -> endSplit()),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22)));
-        sideView = new GeckoView(this);
-        sidePane.addView(sideView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        panes.addView(sidePane, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        root.addView(panes, new LinearLayout.LayoutParams(
+        customizeButton = ui.button(R.drawable.ic_brush, R.string.customize, v -> showCustomize());
+        FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(dp(32), dp(32),
+                Gravity.END | Gravity.BOTTOM);
+        corner.setMargins(0, 0, dp(12), dp(12));
+        main.addView(customizeButton, corner);
+        root.addView(main, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         setContentView(root);
@@ -676,7 +660,6 @@ public class MainActivity extends Activity {
     }
 
     private void select(Tab tab) {
-        if (tab == side) endSplit();
         if (current != tab) {
             closeFind();
             if (current != null) {
@@ -708,7 +691,6 @@ public class MainActivity extends Activity {
     private void close(Tab tab) {
         int index = tabs.indexOf(tab);
         if (index < 0) return;
-        if (tab == side) endSplit();
         tabs.remove(index);
         if (!tab.privateMode && !isHome(tab.url)) closed.add(tab.url);
         if (tab == current) {
@@ -736,44 +718,7 @@ public class MainActivity extends Activity {
         drawTabs();
     }
 
-    /** Tampilkan tab lain di panel kanan. */
-    private void split(Tab tab) {
-        endSplit();
-        if (tab == current) return;
-        side = tab;
-        if (!tab.session.isOpen()) open(tab);
-        sideView.setSession(tab.session);
-        setActive(tab, true);
-        sidePane.setVisibility(View.VISIBLE);
-    }
-
-    private void toggleSplit() {
-        if (side != null) {
-            endSplit();
-            return;
-        }
-        for (Tab tab : tabs) {
-            if (tab != current && !isHome(tab.url)) {
-                split(tab);
-                return;
-            }
-        }
-        Tab tab = createTab(engine.home, current.privateMode);
-        open(tab);
-        split(tab);
-        drawTabs();
-    }
-
-    private void endSplit() {
-        if (side == null) return;
-        sideView.releaseSession();
-        side.session.setActive(false);
-        side = null;
-        sidePane.setVisibility(View.GONE);
-    }
-
     private void revive(Tab tab) {
-        if (tab == side) endSplit();
         if (tab == current) {
             view.releaseSession();
             open(tab);
@@ -879,14 +824,9 @@ public class MainActivity extends Activity {
 
             @Override
             public void onFullScreen(GeckoSession s, boolean full) {
-                // Layar penuh hanya untuk panel utama.
-                if (tab == side) {
-                    if (full) s.exitFullScreen();
-                    return;
-                }
                 fullScreen = full;
                 chrome.setVisibility(full ? View.GONE : View.VISIBLE);
-                sidePane.setVisibility(!full && side != null ? View.VISIBLE : View.GONE);
+                updateToolbar();
             }
 
             @Override
@@ -983,7 +923,9 @@ public class MainActivity extends Activity {
         boolean marked = bookmarks.find(current.url) != null;
         starButton.setImageResource(marked ? R.drawable.ic_star_full : R.drawable.ic_star);
         starButton.setColorFilter(marked ? theme.accent : theme.text);
-        home.setVisibility(isHome(current.url) && !fullScreen ? View.VISIBLE : View.GONE);
+        int onHome = isHome(current.url) && !fullScreen ? View.VISIBLE : View.GONE;
+        home.setVisibility(onHome);
+        customizeButton.setVisibility(onHome);
         progress.setProgress(current.progress);
         progress.setAlpha(current.loading ? 1f : 0f);
     }
@@ -1294,7 +1236,6 @@ public class MainActivity extends Activity {
         m.add(getString(R.string.new_tab), "Ctrl+T", () -> newTab(HOME));
         m.add(getString(R.string.new_private), "Ctrl+Shift+P", () -> newTab(HOME, true));
         m.add(getString(R.string.reopen), "Ctrl+Shift+T", this::reopen);
-        m.add(getString(side == null ? R.string.split : R.string.split_end), this::toggleSplit);
         m.separator();
         m.add(getString(R.string.bookmarks), "Ctrl+Shift+O",
                 () -> showStore(R.string.bookmarks, bookmarks, false));
@@ -1308,20 +1249,21 @@ public class MainActivity extends Activity {
         m.add(getString(R.string.save_pdf), "Ctrl+P", this::savePdf);
         m.add(getString(R.string.find), "Ctrl+F", this::openFind);
         m.add(getString(R.string.translate), this::translate);
-        m.custom(zoomRow(m));
+        m.custom(zoomRow());
         m.separator();
         m.add(getString(R.string.add_shortcut), () -> {
             if (isHome(current.url)) home.add("", "");
             else home.add(titleOf(current), current.url);
         });
         m.add(getString(R.string.copy_address), () -> copy(shown(current.url)));
+        m.add(getString(R.string.customize), this::showCustomize);
         m.add(getString(R.string.settings), this::showSettings);
         m.add(getString(R.string.quit), "Ctrl+Q", this::quit);
         ui.popup(anchor, m, icons);
     }
 
     /** Baris ukuran teks seperti baris zoom di menu Firefox. */
-    private View zoomRow(Ui.Menu menu) {
+    private View zoomRow() {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(10), 0, dp(4), 0);
@@ -1361,10 +1303,6 @@ public class MainActivity extends Activity {
             row.addView(sign, new LinearLayout.LayoutParams(dp(28), dp(26)));
             if (i == 0) row.addView(value, new LinearLayout.LayoutParams(dp(42), dp(22)));
         }
-        row.addView(ui.button(R.drawable.ic_restore, R.string.maximize, v -> {
-            menu.dismiss.run();
-            toggleWindowed();
-        }), new LinearLayout.LayoutParams(dp(30), dp(26)));
         return row;
     }
 
@@ -1416,14 +1354,9 @@ public class MainActivity extends Activity {
         finishAndRemoveTask();
     }
 
-    private void toggleWindowed() {
-        windowed = !windowed;
-        applyWindow();
-    }
-
     private void applyWindow() {
-        getWindow().getDecorView().setSystemUiVisibility(windowed ? 0
-                : View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                         | View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -1450,7 +1383,6 @@ public class MainActivity extends Activity {
         });
         m.add(getString(R.string.duplicate), () -> newTab(tab.url, tab.privateMode));
         m.add(getString(tab.pinned ? R.string.unpin : R.string.pin), () -> togglePin(tab));
-        if (tab != current) m.add(getString(R.string.open_split), () -> split(tab));
         m.add(getString(R.string.close_tab), () -> close(tab));
         m.add(getString(R.string.close_others), () -> {
             select(tab);
@@ -1478,12 +1410,6 @@ public class MainActivity extends Activity {
         if (link != null) {
             m.add(getString(R.string.open_new), () -> newTab(link, tab.privateMode));
             m.add(getString(R.string.open_private), () -> newTab(link, true));
-            m.add(getString(R.string.open_split), () -> {
-                Tab other = createTab(link, tab.privateMode);
-                open(other);
-                split(other);
-                drawTabs();
-            });
             m.add(getString(R.string.copy_link), () -> copy(link));
             m.add(getString(R.string.save_link), () -> downloads.fetch(link));
         }
@@ -1503,7 +1429,6 @@ public class MainActivity extends Activity {
         int[] origin = new int[2];
         parent.getLocationOnScreen(origin);
         int left = x - origin[0];
-        // Klik di panel kanan berada di luar panel utama.
         FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(1, 1);
         at.leftMargin = Math.max(0, Math.min(left, parent.getWidth() - 1));
         at.topMargin = Math.max(0, Math.min(y - origin[1], parent.getHeight() - 1));
@@ -1554,7 +1479,7 @@ public class MainActivity extends Activity {
     private void showSettings() {
         boolean offer = prefs.getBoolean("offerPasswords", true);
         boolean bar = prefs.getBoolean("bookmarksBar", true);
-        int[] ids = {R.string.display_mode, R.string.page_width, R.string.theme, R.string.language,
+        int[] ids = {R.string.display_mode, R.string.page_width, R.string.customize, R.string.language,
                 R.string.search_engine, R.string.passwords, R.string.offer_passwords,
                 R.string.bookmarks_bar, R.string.clear_data, R.string.import_bookmarks};
         String[] items = names(ids);
@@ -1570,13 +1495,7 @@ public class MainActivity extends Activity {
                             });
                             break;
                         case 1: choosePageWidth(); break;
-                        case 2:
-                            choose(R.string.theme, names(Theme.NAMES), Theme.index(this), i -> {
-                                if (i == Theme.index(this)) return;
-                                prefs.edit().putInt("theme", i).commit();
-                                restart();
-                            });
-                            break;
+                        case 2: showCustomize(); break;
                         case 3: chooseLanguage(); break;
                         case 4: chooseEngine(lock); break;
                         case 5: showPasswords(); break;
@@ -1594,6 +1513,58 @@ public class MainActivity extends Activity {
                     }
                 })
                 .setNegativeButton(R.string.close, null));
+    }
+
+    private void showCustomize() {
+        customize = new Customize(ui, new Customize.Host() {
+            @Override
+            public void chooseTheme(int index) {
+                if (index == Theme.index(MainActivity.this)) return;
+                // Tema dipasang lewat mulai ulang, lalu panel ini dibuka lagi.
+                prefs.edit().putInt("theme", index).putBoolean("reopenCustomize", true).commit();
+                restart();
+            }
+
+            @Override
+            public void wallpaperChanged() {
+                home.applyWallpaper();
+            }
+
+            @Override
+            public void pickPhoto() {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                try {
+                    startActivityForResult(intent, PICK_WALLPAPER);
+                } catch (ActivityNotFoundException e) {
+                    toast(R.string.open_failed);
+                }
+            }
+        });
+        customize.show();
+    }
+
+    private void setWallpaper(Uri photo) {
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            boolean saved;
+            try {
+                Wallpaper.save(app, photo);
+                saved = true;
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                saved = false;
+            }
+            boolean ok = saved;
+            runOnUiThread(() -> {
+                if (!ok) {
+                    toast(R.string.wallpaper_failed);
+                    return;
+                }
+                Wallpaper.select(this, Wallpaper.CUSTOM);
+                home.applyWallpaper();
+                if (customize != null && customize.showing()) customize.draw();
+            });
+        }).start();
     }
 
     private void choosePageWidth() {
@@ -1745,7 +1716,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        endSplit();
         view.releaseSession();
         for (Tab tab : tabs) tab.session.close();
         super.onDestroy();
@@ -1755,6 +1725,8 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int request, int result, Intent data) {
         if (request == PICK_BOOKMARKS) {
             if (result == RESULT_OK && data != null) importBookmarks(data.getData());
+        } else if (request == PICK_WALLPAPER) {
+            if (result == RESULT_OK && data != null) setWallpaper(data.getData());
         } else if (request == Prompts.PICK_FILE) {
             prompts.onFilePicked(result == RESULT_OK ? data : null);
         }
