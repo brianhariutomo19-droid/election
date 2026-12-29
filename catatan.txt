@@ -1,0 +1,7 @@
+Physical size: 1612x720
+tab setelah ganti tema:
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <int name="current" value="0" />
+    <string name="tabs">resource://android/assets/newtab.html&#10;https://example.com/</string>
+</map>
