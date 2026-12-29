@@ -113,11 +113,14 @@ class Crop {
     }
 
     /** aspect adalah lebar dibagi tinggi halaman tab baru. */
-    static void show(Ui ui, String key, float aspect, Runnable saved) {
+    static void show(Ui ui, String key, float aspect, Runnable saved, Runnable closed) {
         Context context = ui.activity;
         Bitmap picture = key.equals(Wallpaper.VIDEO)
                 ? Wallpaper.frame(Wallpaper.videoFile(context), 1920) : Wallpaper.photo(context, 1);
-        if (picture == null) return;
+        if (picture == null) {
+            closed.run();
+            return;
+        }
         float[] crop = Wallpaper.crop(context, key);
 
         DisplayMetrics screen = context.getResources().getDisplayMetrics();
@@ -170,6 +173,9 @@ class Crop {
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .setNeutralButton(R.string.reset, null));
+        dialog.setOnDismissListener(d -> {
+            if (!ui.activity.isDestroyed()) closed.run();
+        });
         dialog.getWindow().setLayout(panel, ViewGroup.LayoutParams.WRAP_CONTENT);
         // Reset tidak menutup panel.
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {

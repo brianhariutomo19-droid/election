@@ -147,6 +147,7 @@ for f in uji-foto.jpg uji-video.mp4; do
   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/$f > /dev/null
 done
 
+tap_text "New tab" && sleep 4
 tap_text "Menu" && sleep 3 && tap_text "History" && sleep 4 && shot 7-riwayat
 tap_text "Close" && sleep 2
 tap_text "Extensions" && sleep 4 && shot 7-ekstensi
@@ -163,7 +164,7 @@ sleep 1
 shot 14-video-lagi
 panel && down && up && tap_text "Adjust crop" && sleep 5 && shot 15-potong
 slide "Zoom" 0.3 && shot 16-potong-perbesar
-tap_text "Save" && sleep 3
+tap_text "Save" && sleep 4
 tap_text "Close" && sleep 4 && shot 17-video-terpotong
 adb shell input keyevent KEYCODE_HOME
 sleep 3

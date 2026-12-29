@@ -1561,7 +1561,9 @@ public class MainActivity extends Activity {
             public void crop() {
                 float aspect = view.getHeight() > 0
                         ? (float) view.getWidth() / view.getHeight() : 2.5f;
-                Crop.show(ui, Wallpaper.selected(MainActivity.this), aspect, this::wallpaperChanged);
+                customize.hide();
+                Crop.show(ui, Wallpaper.selected(MainActivity.this), aspect,
+                        this::wallpaperChanged, MainActivity.this::showCustomize);
             }
         });
         customize.show();

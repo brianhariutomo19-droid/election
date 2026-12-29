@@ -51,6 +51,10 @@ class Customize {
                 .setView(scroll).setPositiveButton(R.string.close, null));
     }
 
+    void hide() {
+        if (dialog != null) dialog.dismiss();
+    }
+
     boolean showing() {
         return dialog != null && dialog.isShowing();
     }
@@ -116,6 +120,7 @@ class Customize {
             crop.setTextColor(ui.theme.text);
             crop.setMinHeight(0);
             crop.setMinimumHeight(0);
+            crop.setPadding(0, 0, 0, 0);
             crop.setStateListAnimator(null);
             crop.setBackground(ui.hover(ui.theme.field, 4));
             crop.setOnClickListener(v -> host.crop());
