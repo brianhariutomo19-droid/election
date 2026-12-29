@@ -4,7 +4,7 @@ Browser Android bergaya PC berbasis GeckoView.
 
 ## Fitur
 - Tab, tab privat, sematkan
-- Lima tema dan wallpaper halaman tab baru (bawaan atau foto sendiri)
+- Lima tema dan wallpaper halaman tab baru (bawaan, foto, atau video sendiri, bisa dipotong), dengan transparansi dan blur kotak pencarian dan pintasan
 - Bookmark, riwayat, unduhan, kata sandi
 - Ekstensi Firefox untuk Android, penerjemah
 - Keyboard fisik dan mouse, pintasan seperti di PC

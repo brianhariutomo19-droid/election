@@ -1,9 +1,10 @@
-## Election v2.2
+## Election v2.3
 
-- Baru: panel **Tema & wallpaper** (menu ☰, atau ikon kuas di kanan bawah halaman tab baru). Lima tema, wallpaper bawaan atau foto sendiri, dan pengatur gelap
-- Diperbaiki: tab kosong tanpa judul muncul setiap Election dibuka ulang
-- Diperbaiki: bar Android tetap tampil setelah ganti tema
-- Dihapus: layar terbelah, sekaligus memperbaiki panel kanan yang hitam
-- Dihapus: tombol perkecil, jendela, dan tutup di pojok kanan atas (Keluar tetap ada di menu ☰ atau Ctrl+Q)
+- Baru: transparansi dan blur untuk latar kolom pencarian dan pintasan (ikon tetap penuh)
+- Baru: potong foto atau video wallpaper secara manual (menu ☰ > Tema & wallpaper > Atur potongan)
+- Baru: wallpaper video, berulang tanpa suara, berhenti di luar halaman tab baru (maksimal 200 MB)
+- Semua panel (pengaturan, riwayat, ekstensi, dan lainnya) terbuka di kanan seperti menu ☰
+- Menu dan panel kecil 10% lebih lebar; riwayat, pengaturan, bookmark, kata sandi, dan toko ekstensi jauh lebih lebar
+- Tulisan "election" 5% lebih besar
 
 Hanya untuk HP 64-bit (arm64).

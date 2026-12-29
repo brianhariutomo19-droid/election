@@ -148,11 +148,17 @@ class HomePage extends FrameLayout {
         wallpaper = backdrop.hasWallpaper();
         legible(title);
         // Di kotak yang sangat tembus pandang, isinya juga harus kontras dengan wallpaper.
-        boolean onPicture = wallpaper && Wallpaper.clear(activity) >= 40;
+        boolean onPicture = seeThrough();
         search.setTextColor(onPicture ? Color.WHITE : theme.text);
         search.setHintTextColor(onPicture ? 0xCCFFFFFF : theme.dim);
         draw();
         redrawGlass();
+    }
+
+    /** Kotak di atas wallpaper cukup tembus sehingga isinya perlu berwarna putih. */
+    private boolean seeThrough() {
+        // Kotak tema terang tetap pucat sampai hampir bening, jadi tulisannya tetap gelap.
+        return wallpaper && Wallpaper.clear(activity) >= (theme.light ? 80 : 40);
     }
 
     private void redrawGlass() {
@@ -196,8 +202,7 @@ class HomePage extends FrameLayout {
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         if (shortcut == null) {
             icon.setImageResource(R.drawable.ic_plus);
-            icon.setColorFilter(wallpaper && Wallpaper.clear(activity) >= 40
-                    ? Color.WHITE : theme.text);
+            icon.setColorFilter(seeThrough() ? Color.WHITE : theme.text);
         } else icons.into(icon, shortcut.url, shortcut.name);
         tile.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
 
